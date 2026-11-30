@@ -1,0 +1,87 @@
+# Notoak part 4: distribution preparation (packages and listings, without publishing)
+
+**Issue:** [#5](https://github.com/mdadnanengg/notoak/issues/5) · **Priority:** medium · **Blocked by:** #4 · **Tracker:** [#1](https://github.com/mdadnanengg/notoak/issues/1) · **Wave 4:** starts when #4 is merged.
+
+## Summary
+
+Make both interfaces installable from a package, and prepare everything the two stores and the plugin source need. **Nothing becomes public in this part.** Publishing is the last step of #6, after the release check, because a store listing is public and cannot be taken back cleanly.
+
+## Scope
+
+- `.claude-plugin/marketplace.json`.
+- In `apps/vscode/`: `README.md`, `CHANGELOG.md`, `icon.png`, `LICENSE`, and the publishing fields of `package.json`.
+- Install steps in the repository's `README.md`.
+
+## Current behavior
+
+After #4 both interfaces work when run from the repository. Nobody can install them without the source, and there is no store icon, listing or changelog.
+
+## Expected behavior
+
+Decisions in the tracker that apply: Distribution, No network at run time, Cost and licence.
+
+### What the platforms require
+
+Checked against the official documentation of both.
+
+| Fact | Consequence |
+|---|---|
+| A plugin source is a `.claude-plugin/marketplace.json` with a name, an owner and a list of plugins. A plugin's source may be a relative path to a sub-folder of the same repository | The entry points at `./apps/claude-code` |
+| A private repository can be a plugin source for anyone with access to it | Installing can be tried before the repository is public |
+| The VS Code package needs a `publisher`, and a `LICENSE` file at the root of the extension | `apps/vscode/LICENSE` is a copy of the root licence |
+| The extension's own icon may not be an SVG | `apps/vscode/icon.png` |
+| Images in the listing's README and changelog must load from `https` addresses | The listing's screenshot shows only after the repository is public |
+| The Marketplace's personal access tokens are being retired on 1 December 2026 | The way to authenticate is confirmed at the time, not assumed (question 13) |
+
+### The Claude Code mod
+
+- `.claude-plugin/marketplace.json` names the plugin source and has one plugin entry, `notoak`, pointing at `./apps/claude-code`.
+- Install is tried two ways without publishing anything: from the local folder, and from the private repository on a second machine or a clean profile.
+- The README gives the steps for the terminal and for the desktop app, written from what was actually done.
+
+### The VS Code extension
+
+- `apps/vscode/package.json` is complete for both stores: publisher, display name `Notoak`, a description of at most 100 characters, categories, keywords, repository, icon, licence, and the lowest supported editor version from question 9.
+- The package is built with the standard packaging tool and holds only what runs: the bundled script, the activity-bar icon, the store icon, the listing README, the changelog and the licence.
+- The packaged file is installed by hand in VS Code and in Cursor.
+- **Accounts:** the owner creates the Marketplace publisher and claims the Open VSX namespace. Any credential is entered by the owner when publishing and never appears in a file, a workflow or a commit.
+
+### `apps/vscode/README.md`, the store listing
+
+The stores show this file, not the repository's README. It stands on its own and stays short: one line on what Notoak is; one screenshot; how notes are stored; the privacy statement in two sentences, including that Notoak itself makes no network request while running; what it does not do; a link to the repository.
+
+### Design
+
+- **Store icon:** `apps/vscode/icon.png`, 128 pixels, the same mark as the activity-bar icon from #4, in colour on a plain background, with no text.
+- **Screenshots:** two, of the real side bar with made-up notes: a dark theme showing the icon in the activity bar, both lists and a note open in a tab; and a light theme with Search Notes open.
+- **Listing words** follow "Words on screen" in the tracker for anything that names a control.
+
+## Testing
+
+| What | How |
+|---|---|
+| The plugin source | On a clean Claude Code profile: add the repository as a plugin source, install, run `/note` |
+| The package's contents | List the files in the packaged extension and compare with the list above |
+| Installing the package | By hand in a clean VS Code profile and a clean Cursor profile; create, archive and restore a note in each |
+| No secrets | Search the repository and its history for tokens and keys |
+| The install steps | Follow the README from an empty folder, exactly as written |
+
+## Acceptance criteria
+
+- [ ] The repository is still private and nothing was published to any store.
+- [ ] From a clean Claude Code profile, adding the repository as a plugin source and installing gives a working `/note`.
+- [ ] `claude plugin validate . --strict` passes at the repository root.
+- [ ] The packaged extension installs by hand in a clean VS Code profile and a clean Cursor profile, and a note can be saved in each.
+- [ ] The package's file list contains no source, test, sample note or configuration file, and does contain the licence.
+- [ ] The package's lowest supported editor version is at least 1.74 and no higher than the version Cursor is built on.
+- [ ] No credential appears in any file, commit or workflow.
+- [ ] Both screenshots show only made-up notes.
+- [ ] Every install step in the README was performed exactly as written.
+- [ ] Questions 12 to 14 in the tracker are answered in a comment on this issue.
+- [ ] The tracker's "no private information" criterion holds for this change.
+
+## Out of scope
+
+- Publishing to either store, and making the repository public (#6).
+- Publishing from a workflow.
+- Telemetry or usage counting of any kind.
