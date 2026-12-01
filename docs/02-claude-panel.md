@@ -34,6 +34,7 @@ Checked against Claude Code's official documentation and the API types of versio
 | A field keeps what is typed in it until it is drawn under another key, and the terminal empties a field on Enter | Fields are filled or emptied by drawing them under a new key, then the keyboard is put back with `$.ui.focus` |
 | A field is cut after 100,000 characters over the whole pane, and the desktop app's fields stop typing at 16,384 | A note longer than 16,384 characters is listed but cannot be opened, so a cut text is never saved |
 | The host refuses to draw a pane that holds a control character other than a tab or a line break, or U+10EEEE | They are left out of what is drawn and typed; a note that holds one is listed but cannot be opened |
+| A text is read as UTF-8, and a byte that is not shows as U+FFFD | A note that holds U+FFFD is listed but cannot be opened or archived, so what the file held is never lost |
 | A submit starts no model turn unless the mod asks for one | Saving sends nothing to the model |
 | `$.fs` offers read, write, list, exists and stat. Write creates missing folders and replaces the file in place, not all-or-nothing. There is no move, rename or delete | Archiving is a copy, a check, then emptying the original |
 | A listing gives each file's name, size and modified time | Only changed files need re-reading |
@@ -67,18 +68,18 @@ Plain functions with no `$`, so they can be tested outside Claude Code: parse a 
 
 ### Storage
 
-- **Folder:** the `folder` setting, of type `directory`; when empty, `Notoak` under the home folder, read from the `USERPROFILE` environment variable on Windows and `HOME` elsewhere. A path that is not full, with or without `~/` in front, is taken from the home folder, so notes never land in the open project. Created by the first save.
+- **Folder:** the `folder` setting, of type `directory`; when empty, `Notoak` under the home folder, read from the `USERPROFILE` environment variable on Windows and `HOME` elsewhere; the session is on Windows when its folder does not start with `/`. A path that is not full, with or without `~/` in front, is taken from the home folder, so notes never land in the open project. Created by the first save.
 - **Loading:** list the folder; for each `.txt` file of at most 1 MB (1,048,576 bytes), re-read it only if its name, size or modified time differ from the last load. A file that cannot be read is skipped. The `archive` folder is not loaded.
-- **Refresh:** when the pane opens, when it takes the keyboard, and after each save or archive.
+- **Refresh:** when the pane opens, when it takes the keyboard, and after each save or archive. A session start reads no note; after a reload of the mod, in a session whose panel was opened, the list is loaded without holding up the session.
 - **New note:** the name rule in the contract; check that the name is free, then write.
 - **Edit:** the conflict rule in the contract, comparing title and text.
-- **Archive:** the three steps in the contract, stopping at the first failure. The note archived is the one in the file at that moment.
+- **Archive:** the three steps in the contract, stopping at the first failure. The note archived is the one in the file at that moment. Just before step 3 the original is read again, and if it changed meanwhile that is a failure.
 - **Failure:** a failed write shows the "cannot save" message and leaves the typed text where it was.
 
 ### Interface
 
 - **Open:** `/note` opens the pane with the keyboard in the title field. If no surface can place the pane, the command replies "Notoak could not open its panel here." Every reply is display-only.
-- **Quick box:** a one-line title field and a several-line note field. Enter in either saves the note, shows "Saved", clears both fields and puts the new note on top. The Enter hint on each field reads `save`. Messages are a line under the quick box, until the next change. Text typed while a file is being read or written stays in the fields. When nothing can be saved because both fields are empty or only spaces, nothing happens.
+- **Quick box:** a one-line title field and a several-line note field. Enter in either saves the note, shows "Saved", clears both fields and puts the new note on top. The Enter hint on each field reads `save`. Messages are a line under the quick box, until the next change. Text typed while a file is being read or written stays in the fields, and an Enter on it saves it once that is done. When nothing can be saved because both fields are empty or only spaces, nothing happens.
 - **Unsaved text:** written to the mod's store on every change and cleared on save, so it is still there after a redraw, a reload of the mod or a restart of Claude Code. Ctrl+C in a field empties that field in the terminal, as it empties the prompt box, and counts as a change.
 - **List:** each note is one entry: shown title, then up to three lines of text. A line of text that stands in for a missing title is not repeated. Text that does not fit a row is cut.
 - **Search:** a field above the list that narrows it on every change, by the rule in the contract. Enter does nothing more; its hint reads `Search notes` except in the desktop app, which would draw it as a button.

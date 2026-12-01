@@ -165,11 +165,6 @@ async function enter(ui: Pane, name: "Title" | "Text", text: string) {
   await ui.input({ key: (await field(ui, name)).key, text, kind: "submit" });
 }
 
-// An input made inside another one ends only after it: let it reach the module without waiting.
-async function delivered() {
-  for (let i = 0; i < 200; i++) await Promise.resolve();
-}
-
 async function shows(ui: Pane, text: string) {
   const texts = await ui.findAll({ type: "Text" });
   return texts.some((found) => found.text === text);
@@ -599,50 +594,55 @@ test("a session start reads no note", async ($, on) => {
 });
 
 test("a note entered while the list is loaded after a save is saved too", async ($, on) => {
-  const disk = engine(on);
+  const disk = engine(on, { [NOTE]: "Old\n\nold text\n" });
   const ui = await open($, "terminal");
-  let second: Promise<void> | undefined;
+  await type(ui, "Title", "A");
+  let second: Promise<unknown> | undefined;
   disk.duringList = async () => {
     disk.duringList = undefined;
-    second = enter(ui, "Title", "B");
+    const { key } = await field(ui, "Title");
+    const written = new Promise<void>((resolve) => {
+      disk.duringWrite = async () => resolve();
+    });
+    second = ui.input({ key, text: "B", kind: "submit" });
+    await written;
   };
-  await enter(ui, "Title", "A");
+  await ui.press({ key: NOTE });
   await second;
-  expect([...disk.files.values()].sort()).toEqual(["A\n\n\n", "B\n\n\n"]);
+  expect([...disk.files.values()]).toEqual(["B\n\nold text\n", "A\n\n\n"]);
   await expectFields(ui, "", "");
 });
 
 test("an Enter while a save is running saves what was typed meanwhile", async ($, on) => {
-  const disk = engine(on);
+  const disk = engine(on, { [NOTE]: "Old\n\nold text\n" });
   const ui = await open($, "terminal");
+  await type(ui, "Title", "A");
   const { key } = await field(ui, "Title");
-  let meanwhile: Promise<void> | undefined;
   disk.duringWrite = async () => {
     disk.duringWrite = undefined;
-    meanwhile = ui.input({ key, text: "A and B", kind: "submit" });
-    await delivered();
+    await ui.input({ key, text: "A and B", kind: "submit" });
   };
-  await ui.input({ key, text: "A", kind: "submit" });
-  await meanwhile;
-  expect([...disk.files.values()]).toEqual(["A and B\n\n\n"]);
+  await ui.press({ key: NOTE });
+  expect([...disk.files.values()]).toEqual([
+    "Old\n\nold text\n",
+    "A and B\n\n\n",
+  ]);
   await expectFields(ui, "", "");
   expect(await shows(ui, "Saved")).toBe(true);
 });
 
-test("a second Enter on the same text saves one note", async ($, on) => {
-  const disk = engine(on);
+test("an Enter on text that is already being saved does nothing more", async ($, on) => {
+  const disk = engine(on, { [NOTE]: "Old\n\nold text\n" });
   const ui = await open($, "terminal");
+  await type(ui, "Title", "A");
   const { key } = await field(ui, "Title");
-  let meanwhile: Promise<void> | undefined;
   disk.duringWrite = async () => {
     disk.duringWrite = undefined;
-    meanwhile = ui.input({ key, text: "A", kind: "submit" });
-    await delivered();
+    await ui.input({ key, text: "A", kind: "submit" });
   };
-  await ui.input({ key, text: "A", kind: "submit" });
-  await meanwhile;
-  expect([...disk.files.values()]).toEqual(["A\n\n\n"]);
-  expect(await shows(ui, "Saved")).toBe(true);
+  await ui.press({ key: NOTE });
+  expect(disk.files.size).toBe(2);
+  await expectFields(ui, "Old", "old text");
 });
 
 test("an Enter during an archive does not bring the note back", async ($, on) => {
@@ -661,21 +661,22 @@ test("an Enter during an archive does not bring the note back", async ($, on) =>
 });
 
 test("a text ending in a line break that is typed on saves to the same note", async ($, on) => {
-  const disk = engine(on);
+  const disk = engine(on, { [NOTE]: "Old\n\nold text\n" });
   const ui = await open($);
   await type(ui, "Title", "A");
+  await type(ui, "Text", "b\n");
   const { key } = await field(ui, "Text");
-  let meanwhile: Promise<void> | undefined;
   disk.duringWrite = async () => {
     disk.duringWrite = undefined;
-    meanwhile = ui.input({ key, text: "b\nmore", kind: "change" });
-    await delivered();
+    await ui.input({ key, text: "b\nmore", kind: "change" });
   };
-  await ui.input({ key, text: "b\n", kind: "submit" });
-  await meanwhile;
+  await ui.press({ key: NOTE });
   await expectFields(ui, "A", "b\nmore");
   await enter(ui, "Text", "b\nmore");
-  expect([...disk.files.values()]).toEqual(["A\n\nb\nmore\n"]);
+  expect([...disk.files.values()]).toEqual([
+    "Old\n\nold text\n",
+    "A\n\nb\nmore\n",
+  ]);
   expect(await shows(ui, "Saved")).toBe(true);
 });
 
