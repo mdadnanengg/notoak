@@ -1,0 +1,2 @@
+* text=auto eol=lf
+packages/note-format/fixtures/** -text

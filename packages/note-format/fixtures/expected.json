@@ -1,0 +1,75 @@
+{
+  "notes": [
+    {
+      "file": "20260101-090000-000.txt",
+      "modified": "2026-02-03T09:00:00.000Z",
+      "position": 4,
+      "title": "Morning Checklist",
+      "shownTitle": "Morning Checklist",
+      "text": "- water the plants\n- check the calendar\n- plan the day"
+    },
+    {
+      "file": "20260102-090000-000.txt",
+      "modified": "2026-02-05T09:00:00.000Z",
+      "position": 3,
+      "title": "",
+      "shownTitle": "Call the library",
+      "text": "Call the library\nAsk when the reading room opens"
+    },
+    {
+      "file": "20260103-090000-000.txt",
+      "modified": "2026-02-01T09:00:00.000Z",
+      "position": 6,
+      "title": "Liste f\u00fcr M\u00fcnchen",
+      "shownTitle": "Liste f\u00fcr M\u00fcnchen",
+      "text": "\nPlans pour l'E\u0301t\u00e9\n\u8cb7\u3044\u7269: \u30d1\u30f3, \u308a\u3093\u3054"
+    },
+    {
+      "file": "20260104-090000-000.txt",
+      "modified": "2026-02-05T09:00:00.000Z",
+      "position": 2,
+      "title": "Garden plan",
+      "shownTitle": "Garden plan",
+      "text": "- sow the beans\n- move the pots\n- fix the fence"
+    },
+    {
+      "file": "20260105-090000-000.txt",
+      "modified": "2026-02-06T09:00:00.000Z",
+      "position": 1,
+      "title": "Books to read",
+      "shownTitle": "Books to read",
+      "text": "The blue one on the shelf\nThe one about maps"
+    },
+    {
+      "file": "20260106-090000-000.txt",
+      "modified": "2026-02-02T09:00:00.000Z",
+      "position": 5,
+      "title": "Buy stamps",
+      "shownTitle": "Buy stamps",
+      "text": ""
+    }
+  ],
+  "notANote": {
+    "file": "20260107-090000-000.txt",
+    "modified": "2026-02-07T09:00:00.000Z"
+  },
+  "archived": {
+    "file": "archive/20251201-090000-000.txt",
+    "modified": "2026-02-08T09:00:00.000Z",
+    "position": 1,
+    "title": "Old Checklist",
+    "shownTitle": "Old Checklist",
+    "text": "Cover the pots before winter"
+  },
+  "searches": [
+    { "search": "Checklist", "matches": ["20260101-090000-000.txt"] },
+    { "search": "checkLIST", "matches": ["20260101-090000-000.txt"] },
+    { "search": "\u00e9te\u0301", "matches": ["20260103-090000-000.txt"] },
+    { "search": "winter", "matches": [] }
+  ],
+  "write": {
+    "title": "A",
+    "text": "b",
+    "bytes": [65, 10, 10, 98, 10]
+  }
+}

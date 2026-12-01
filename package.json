@@ -1,0 +1,12 @@
+{
+  "name": "notoak",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "format": "prettier --write . \"!docs\"",
+    "format:check": "prettier --check . \"!docs\""
+  },
+  "devDependencies": {
+    "prettier": "3.10.1"
+  }
+}
