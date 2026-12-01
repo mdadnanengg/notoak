@@ -209,7 +209,7 @@ No database, no cache file, and nothing hidden in the notes folder.
 
 ## Interface and design
 
-Each interface uses what its host already provides, so both follow every theme and add no colour, icon set or animation of their own.
+Each interface uses what its host already provides, so both follow every theme and add no colour, icon set or animation of their own. The panel's cards use the host theme's own border and background.
 
 ### VS Code
 
@@ -237,20 +237,30 @@ The layout follows the Notepad example in VS Code's own design guidelines for vi
 ### Claude Code
 
 ```
-NOTOAK                        [ Search notes ]
+NOTOAK
+[ Search notes ]
 +------------------------------------------+
 | Title                                    |
 | Take a note…                             |
+|                                   [save] |
 +------------------------------------------+
-  Standup points
-    - finish the login fix
-    - ask about the deploy
-  Redis commands
-    SET key value EX 60
++------------------------------------------+
+| Standup points                           |
+| - finish the login fix                   |
+| - ask about the deploy                   |
+| Edit  Archive                            |
++------------------------------------------+
++------------------------------------------+
+| Redis commands                           |
+| SET key value EX 60                      |
+| Edit  Archive                            |
++------------------------------------------+
 ```
 
-- The quick box is on top. Each note below shows its shown title and up to three lines of text.
-- Choosing a note loads it into the quick box, with **Archive** beside it.
+- The quick box is on top. Each note below is a card: its shown title, up to three lines of text, **Edit** and **Archive**. In a wide panel two cards stand side by side.
+- Choosing a note, by its title or **Edit**, loads it into the quick box, with **Archive** beside it.
+- In the desktop app the quick box is one "Take a note…" field until it is typed in, and it has one **save** button.
+- A **Notoak** button in the line under the prompt opens the panel, and closes it when it is shown. `/note` opens it too.
 - The panel does not list archived notes.
 
 ### Words on screen
@@ -259,7 +269,7 @@ Every string a user can see. An interface never invents its own.
 
 | Where | Words |
 |---|---|
-| Name of the side-bar container and of the pane | Notoak |
+| Name of the side-bar container and of the pane, and the button in the line under the prompt | Notoak |
 | VS Code lists | Notes · Archived Notes |
 | VS Code commands and title-bar buttons | Notoak: New Note · Notoak: Search Notes · Notoak: Refresh |
 | VS Code row actions | Archive · Restore |
@@ -272,7 +282,8 @@ Every string a user can see. An interface never invents its own.
 | Nothing archived | No archived notes. |
 | Panel: title field, empty | Title |
 | Panel: note field, empty | Take a note… |
-| Panel: the Enter hint on a field | save |
+| Panel: the Enter hint on a field, and the desktop app's button | save |
+| Panel: a card's actions, and Archive in the quick box | Edit · Archive |
 | Panel: after a save | Saved |
 | Panel: search finds nothing | No notes match “<search text>”. |
 | Panel: the pane cannot be shown | Notoak could not open its panel here. |
@@ -290,7 +301,7 @@ No notes; notes present; nothing archived; search with results; search with none
 - **No network at run time.** Neither interface's code makes a network request. Installing, updating and publishing use the network through the stores and GitHub.
 - **Claude Code and the model.** The panel and its command start no model turn, register no tool and change nothing the model is told. A command's reply is read by the model by default, so the reply to `/note` is marked as display-only and never contains note text.
 - **What is not promised.** Claude Code can read any file it is allowed to read. If the user asks about a note, or keeps the notes folder inside a project, the agent can read notes like any other file. The default folder is outside every project for this reason.
-- **A mod runs with the user's own access.** Claude Code's documentation is plain that a mod is not sandboxed: it can read and write files, start processes, make network requests and see prompts and tool calls. Notoak's mod uses only reading, writing and listing files in the notes folder, drawing its pane, its one command, its session state, its own store, its one setting, and the home-folder environment variable. Part #3 proves this from the validator's report of the calls the module makes.
+- **A mod runs with the user's own access.** Claude Code's documentation is plain that a mod is not sandboxed: it can read and write files, start processes, make network requests and see prompts and tool calls. Notoak's mod uses only reading, writing and listing files in the notes folder, drawing its pane and its one button, its one command, its session state, its own store, its one setting, and the home-folder environment variable. Part #3 proves this from the validator's report of the calls the module makes.
 - **VS Code.** The extension shows no custom page, so nothing can run a note's content.
 
 ## Acceptance criteria

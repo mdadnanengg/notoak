@@ -7,6 +7,7 @@ export type View = {
   searchField: string;
   search: string;
   isEdit: boolean;
+  isOpen: boolean;
   message: string;
   loads: number;
 };
