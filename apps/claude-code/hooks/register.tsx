@@ -53,6 +53,7 @@ let listed: Listed[] | undefined;
 let hasKeyboard = false;
 let isBusy = false;
 let isEnterWaiting = false;
+let boxAtStart = EMPTY;
 let isStored = false;
 let loading = Promise.resolve();
 let storing = Promise.resolve();
@@ -280,6 +281,7 @@ async function act(
 ): Promise<void> {
   if (isBusy) return;
   isBusy = true;
+  boxAtStart = box;
   try {
     await action();
   } catch {
@@ -372,9 +374,10 @@ async function onEnter(
 ): Promise<void> {
   if (from !== fill) return;
   setTyped(change);
-  // The terminal has emptied the field, so this Enter is kept until the running action ends.
-  if (isBusy) isEnterWaiting = true;
-  else await enter($);
+  // The terminal has emptied the field, so an Enter on text the running action does not have is
+  // kept until that action ends.
+  if (!isBusy) await enter($);
+  else if (box !== boxAtStart) isEnterWaiting = true;
 }
 
 function enter($: EngineInterface): Promise<void> {
