@@ -27,6 +27,10 @@ type Disk = {
   // What a write leaves in the file, to play a write that goes wrong.
   written: (path: string, text: string) => string;
   isPlaced: boolean;
+  // Whether the engine says the pane is shown.
+  isShown: boolean;
+  closed: string[];
+  opened: { id: string; title?: string; focus?: true }[];
 };
 
 // On Windows the engine hands a path on with a drive and backslashes.
@@ -57,6 +61,9 @@ function engine(
     failWrite: () => false,
     written: (_, text) => text,
     isPlaced: true,
+    isShown: false,
+    closed: [],
+    opened: [],
   };
   let clock = 1;
   for (const path of disk.files.keys()) disk.times.set(path, clock++);
@@ -104,18 +111,39 @@ function engine(
     return { value: undefined };
   });
   on("command.register", () => ({ value: { command: "note" } }));
-  on("ui.open", () => ({
-    value: disk.isPlaced
-      ? { isPlaced: true }
-      : { isPlaced: false, reason: "no-surface" },
+  on("ui.open", (_, e) => {
+    disk.opened.push({ id: e.id, title: e.title, focus: e.focus });
+    return {
+      value: disk.isPlaced
+        ? { isPlaced: true }
+        : { isPlaced: false, reason: "no-surface" },
+    };
+  });
+  on("ui.panes", () => ({
+    value: disk.isShown
+      ? [
+          {
+            id: "notoak",
+            title: "Notoak",
+            isShown: true,
+            isFocused: false,
+            isPlaced: true,
+          },
+        ]
+      : [],
   }));
+  on("ui.close", (_, e) => {
+    disk.closed.push(e.id);
+    disk.isShown = false;
+    return { value: undefined };
+  });
   on("session.start", (_, e) => ({ cwd: e.cwd }));
   return disk;
 }
 
 async function open(
   $: Engine,
-  surface: "terminal" | "desktop" = "desktop",
+  surface: "terminal" | "desktop" = "terminal",
   cwd = "/",
 ) {
   await $.session.start({ cwd, surface: "desktop", isInteractive: true });
@@ -174,11 +202,12 @@ async function titles(ui: Pane) {
   const buttons = await ui.findAll({ type: "Button" });
   return buttons
     .filter(({ key }) => key?.endsWith(".txt"))
-    .map(({ props }) => props.label);
+    .map(({ text }) => text);
 }
 
 async function expectFields(ui: Pane, title: string, text: string) {
-  expect((await field(ui, "Title")).value).toBe(title);
+  // The desktop's closed box has no title field.
+  expect((await field(ui, "Title")).value ?? "").toBe(title);
   expect((await field(ui, "Text")).value).toBe(text);
 }
 
@@ -198,10 +227,10 @@ for (const surface of ["terminal", "desktop"] as const) {
     expect(await titles(ui)).toEqual(["A", "Old"]);
     expect(disk.store.has("unsaved")).toBe(false);
 
-    await enter(ui, "Title", "Second");
+    await enter(ui, surface === "desktop" ? "Text" : "Title", "Second");
     expect(await titles(ui)).toEqual(["Second", "A", "Old"]);
     expect(await shows(ui, "Saved")).toBe(true);
-    await type(ui, "Title", "x");
+    await type(ui, "Text", "x");
     expect(await shows(ui, "Saved")).toBe(false);
   });
 }
@@ -463,9 +492,9 @@ test("an entry is its shown title and up to three lines of text", async ($, on) 
   engine(on, { [NOTE]: "\n\nfirst\nsecond\nthird\nfourth\nfifth\n" });
   const ui = await open($);
   expect(await titles(ui)).toEqual(["first"]);
-  expect(await shows(ui, "  fourth")).toBe(true);
-  expect(await shows(ui, "  first")).toBe(false);
-  expect(await shows(ui, "  fifth")).toBe(false);
+  expect(await shows(ui, "fourth")).toBe(true);
+  expect(await ui.findAll({ type: "Text", text: /^first$/ })).toHaveLength(1);
+  expect(await shows(ui, "fifth")).toBe(false);
 });
 
 test("a note too long for a field is listed but cannot be opened", async ($, on) => {
@@ -483,7 +512,7 @@ test("a control character cannot stop the pane from being drawn", async ($, on) 
   });
   const ui = await open($);
   expect(await shows(ui, "Red [31m")).toBe(true);
-  expect(await shows(ui, "  xy z")).toBe(true);
+  expect(await shows(ui, "xy z")).toBe(true);
   expect(await titles(ui)).toEqual(["Tab"]);
 
   await ui.press({ key: "tab.txt" });
@@ -491,7 +520,7 @@ test("a control character cannot stop the pane from being drawn", async ($, on) 
   await enter(ui, "Text", `a\tb${escape}c`);
   expect(disk.files.get(`${FOLDER}/tab.txt`)).toBe("Tab\n\na\tbc\n");
   await type(ui, "Search notes", escape);
-  expect(await shows(ui, "Notoak")).toBe(true);
+  expect((await field(ui, "Title")).key).toMatch(/^Title/);
 });
 
 test("text the host refuses cannot stop the pane from being drawn", async ($, on) => {
@@ -759,4 +788,248 @@ test("Enter on only spaces draws them again", async ($, on) => {
   expect(after.key === before.key).toBe(false);
   expect(after.value).toBe("  ");
   expect(disk.writes).toEqual([]);
+});
+
+for (const surface of ["terminal", "desktop"] as const) {
+  test(`the button in the prompt's footer opens the panel as /note does (${surface})`, async ($, on) => {
+    const disk = engine(on, { [NOTE]: "Old\n\nold text\n" });
+    const ui = await open($, surface);
+    const footer = await $.ui.mount({
+      plugin: "notoak",
+      component: "SessionMode",
+      surface,
+      props: { modes: ["focus"] },
+    });
+    const buttons = await footer.findAll({ type: "Button" });
+    expect(buttons.map(({ text }) => text)).toEqual(["Notoak"]);
+    expect(await footer.keepsBeneath()).toBe(true);
+
+    await type(ui, "Title", "unsaved");
+    disk.files.set(`${FOLDER}/added.txt`, "Added\n");
+    await footer.press({ key: "open" });
+    expect(disk.opened).toHaveLength(2);
+    expect(disk.opened[1]).toEqual(disk.opened[0]);
+    expect(disk.opened[1]).toEqual({
+      id: "notoak",
+      title: "Notoak",
+      focus: true,
+    });
+    expect(await titles(ui)).toContain("Added");
+    expect((await field(ui, "Title")).value).toBe("unsaved");
+    expect(disk.writes).toEqual([]);
+  });
+}
+
+test("drawing the button in the prompt's footer reads no note", async ($, on) => {
+  const disk = engine(on, { [NOTE]: "Old\n\nold text\n" });
+  await $.session.start({ cwd: "/", surface: "desktop", isInteractive: true });
+  const footer = await $.ui.mount({
+    plugin: "notoak",
+    component: "SessionMode",
+    surface: "desktop",
+    props: { modes: [] },
+  });
+  expect(await footer.find({ key: "open" })).toBeDefined();
+  expect(disk.reads).toEqual([]);
+});
+
+test("the save button saves what is typed (desktop)", async ($, on) => {
+  const disk = engine(on);
+  const ui = await open($, "desktop");
+  await type(ui, "Title", "A");
+  await type(ui, "Text", "b");
+  await ui.press({ key: "save" });
+  expect([...disk.files.values()]).toEqual(["A\n\nb\n"]);
+  expect(await shows(ui, "Saved")).toBe(true);
+  await expectFields(ui, "", "");
+});
+
+test("there is one save button on the desktop and none in the terminal", async ($, on) => {
+  engine(on);
+  const desktop = await open($, "desktop");
+  expect(await desktop.findAll({ type: "Button", key: "save" })).toHaveLength(
+    1,
+  );
+  const hints = (await desktop.findAll({ type: "Input" })).map(
+    ({ props }) => props.submitLabel,
+  );
+  expect(hints).toEqual([undefined, undefined, undefined]);
+  const terminal = await open($, "terminal");
+  expect(await terminal.find({ key: "save" })).toBeUndefined();
+});
+
+for (const title of ["   ", String.fromCharCode(0x301), "\t"]) {
+  test(`a title with nothing to see is still drawn (${JSON.stringify(title)})`, async ($, on) => {
+    engine(on, { [NOTE]: `${title}\n\ntext\n` });
+    const ui = await open($);
+    expect(await shows(ui, "text")).toBe(true);
+    await ui.press({ key: NOTE });
+    await expectFields(ui, title, "text");
+  });
+}
+
+for (const [bodyColumns, width] of [
+  [79, undefined],
+  [80, "48%"],
+] as const) {
+  test(`cards in a panel of ${bodyColumns} columns`, async ($, on) => {
+    engine(on, { [NOTE]: "Old\n\nold text\n" });
+    const ui = await open($, "desktop");
+    await ui.redraw({
+      title: "Notoak",
+      isFocused: false,
+      bodyColumns,
+      placement: "dock",
+      scroll: { offset: 0, bodyRows: 30 },
+      view: {},
+    });
+    const boxes = await ui.findAll({ type: "Box" });
+    const cards = boxes.filter(({ props }) => props.borderStyle === "round");
+    expect(cards).toHaveLength(2);
+    expect(cards[1]?.props.width).toBe(width);
+  });
+}
+
+test("the button in the prompt's footer closes a shown panel and keeps the text", async ($, on) => {
+  const disk = engine(on);
+  const ui = await open($);
+  const footer = await $.ui.mount({
+    plugin: "notoak",
+    component: "SessionMode",
+    surface: "desktop",
+    props: { modes: [] },
+  });
+  await type(ui, "Title", "unsaved");
+  disk.isShown = true;
+  await footer.press({ key: "open" });
+  expect(disk.closed).toEqual(["notoak"]);
+  expect(disk.opened).toHaveLength(1);
+  expect(disk.store.get("unsaved")).toEqual({ title: "unsaved", text: "" });
+
+  await footer.press({ key: "open" });
+  expect(disk.closed).toHaveLength(1);
+  expect(disk.opened).toHaveLength(2);
+  await expectFields(ui, "unsaved", "");
+});
+
+test("Edit on a card loads its note", async ($, on) => {
+  engine(on, { [NOTE]: "Old\n\nold text\n" });
+  const ui = await open($);
+  await ui.press({ key: `${NOTE} Edit` });
+  await expectFields(ui, "Old", "old text");
+});
+
+test("Archive on a card archives its note and leaves the fields alone", async ($, on) => {
+  const disk = engine(on, {
+    [NOTE]: "Old\n\nold text\n",
+    "other.txt": "Other\n\n\n",
+  });
+  const ui = await open($);
+  await type(ui, "Title", "unsaved");
+  await ui.press({ key: `${NOTE} Archive` });
+  expect(disk.files.get(`${FOLDER}/archive/${NOTE}`)).toBe("Old\n\nold text\n");
+  expect(disk.files.get(`${FOLDER}/${NOTE}`)).toBe("");
+  expect(await shows(ui, "Note archived")).toBe(true);
+  expect(await titles(ui)).toEqual(["Other"]);
+  await expectFields(ui, "unsaved", "");
+  expect(disk.store.get("unsaved")).toEqual({ title: "unsaved", text: "" });
+});
+
+test("Archive on the card of the note being edited saves the edit first", async ($, on) => {
+  const disk = engine(on, { [NOTE]: "Old\n\nold text\n" });
+  const ui = await open($);
+  await ui.press({ key: NOTE });
+  await type(ui, "Text", "edited");
+  await ui.press({ key: `${NOTE} Archive` });
+  expect(disk.files.get(`${FOLDER}/archive/${NOTE}`)).toBe("Old\n\nedited\n");
+  await expectFields(ui, "", "");
+});
+
+test("a failed Archive on a card changes nothing and says so", async ($, on) => {
+  const disk = engine(on, { [NOTE]: "Old\n\nold text\n" });
+  const ui = await open($);
+  disk.failWrite = (path) => path.includes("/archive/");
+  await type(ui, "Title", "unsaved");
+  await ui.press({ key: `${NOTE} Archive` });
+  expect(disk.files.get(`${FOLDER}/${NOTE}`)).toBe("Old\n\nold text\n");
+  expect(await shows(ui, MESSAGE.cannotSave)).toBe(true);
+  await expectFields(ui, "unsaved", "");
+});
+
+test("a card offers only what is safe for its note", async ($, on) => {
+  const lossy = `Caf${String.fromCharCode(0xfffd)}\n`;
+  const long = `Long\n\n${"x".repeat(16384)}\n`;
+  const disk = engine(on, { "lossy.txt": lossy, "long.txt": long });
+  const ui = await open($, "desktop");
+  const buttons = await ui.findAll({ type: "Button" });
+  expect(buttons.map(({ key }) => key)).toEqual(["save", "long.txt Archive"]);
+  await ui.press({ key: "long.txt Archive" });
+  const copy = [...disk.files.keys()].find((path) =>
+    path.includes("/archive/"),
+  );
+  expect(disk.files.get(copy ?? "")).toBe(long);
+});
+
+test("a line break typed in the title becomes a space", async ($, on) => {
+  const disk = engine(on);
+  const ui = await open($);
+  await enter(ui, "Title", "one\ntwo");
+  expect([...disk.files.values()]).toEqual(["one two\n\n\n"]);
+});
+
+test("the desktop's box opens when typed in and closes after a save", async ($, on) => {
+  const disk = engine(on);
+  const ui = await open($, "desktop");
+  const footer = await $.ui.mount({
+    plugin: "notoak",
+    component: "SessionMode",
+    surface: "desktop",
+    props: { modes: [] },
+  });
+  expect(await ui.findAll({ type: "Input" })).toHaveLength(3);
+  await footer.press({ key: "open" });
+  expect(await ui.findAll({ type: "Input" })).toHaveLength(2);
+  expect(await ui.find({ key: "save" })).toBeUndefined();
+
+  const { key } = await field(ui, "Text");
+  await type(ui, "Text", "b");
+  expect(await ui.findAll({ type: "Input" })).toHaveLength(3);
+  expect((await field(ui, "Text")).key).toBe(key);
+  await type(ui, "Title", "A");
+  await ui.press({ key: "save" });
+  expect([...disk.files.values()]).toEqual(["A\n\nb\n"]);
+  expect(await ui.findAll({ type: "Input" })).toHaveLength(2);
+  expect(await shows(ui, "Saved")).toBe(true);
+});
+
+test("save on an empty open box closes it and writes nothing", async ($, on) => {
+  const disk = engine(on);
+  const ui = await open($, "desktop");
+  await ui.press({ key: "save" });
+  expect(disk.writes).toEqual([]);
+  expect(await ui.findAll({ type: "Input" })).toHaveLength(2);
+});
+
+test("the desktop's box is open for unsaved text, a chosen note and a failed save", async ($, on) => {
+  const disk = engine(on, { [NOTE]: "Old\n\nold text\n" });
+  disk.store.set("unsaved", { title: "", text: "typed" });
+  await $.session.start({ cwd: "/", surface: "desktop", isInteractive: true });
+  const footer = await $.ui.mount({
+    plugin: "notoak",
+    component: "SessionMode",
+    surface: "desktop",
+    props: { modes: [] },
+  });
+  await footer.press({ key: "open" });
+  const ui = await open($, "desktop");
+  await expectFields(ui, "", "typed");
+  disk.failWrite = () => true;
+  await ui.press({ key: "save" });
+  expect(await ui.findAll({ type: "Input" })).toHaveLength(3);
+  disk.failWrite = () => false;
+  await ui.press({ key: "save" });
+  expect(await ui.findAll({ type: "Input" })).toHaveLength(2);
+  await ui.press({ key: NOTE });
+  expect(await ui.findAll({ type: "Input" })).toHaveLength(3);
+  await expectFields(ui, "Old", "old text");
 });

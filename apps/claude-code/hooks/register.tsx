@@ -30,6 +30,8 @@ const CHANGED =
   "This note changed somewhere else. Your version was saved as a new note.";
 // The host cuts a longer text when it fills a field, and saving a cut text would lose the rest.
 const MAX_IN_FIELD = 16384;
+// From this many columns two cards stand side by side.
+const WIDE = 80;
 
 const START: View = {
   fill: 0,
@@ -38,11 +40,12 @@ const START: View = {
   searchField: "",
   search: "",
   isEdit: false,
+  isOpen: false,
   message: "",
   loads: 0,
 };
 const view = atom({ plugin: "notoak", key: "view" } as const, START, {
-  shape: "view-1",
+  shape: "view-2",
 });
 
 let setting = "";
@@ -51,6 +54,9 @@ let box = EMPTY;
 let fill = 0;
 let listed: Listed[] | undefined;
 let hasKeyboard = false;
+// On the desktop the box is one "Take a note…" field until it is opened or holds text.
+let hasBar = false;
+let isOpen = false;
 let isBusy = false;
 let isEnterWaiting = false;
 let boxAtStart = EMPTY;
@@ -80,19 +86,27 @@ export const register: Register = (on, options) => {
 
   // A surface that joins draws the fields anew: give them what was typed last.
   on("session.attach", async ($, e, next) => {
-    await fillFields($, box, "");
+    await fillFields($, box, "", isOpen);
     return next(e);
   });
 
   on("command.run", { command: "note" }, async ($) => {
-    await fillFields($, box, "");
-    await load($);
-    const opened = await $.ui.open({ id: PANE, title: "Notoak", focus: true });
+    const opened = await openPane($, true);
     if (opened.isPlaced) return { isTextDisplayOnly: true };
     return {
       text: "Notoak could not open its panel here.",
       isTextDisplayOnly: true,
     };
+  });
+
+  on("ui.render", { component: "SessionMode" }, async ($, e, next) => {
+    const { Box, Button } = $.ui.resolve(e);
+    return (
+      <Box>
+        <Button key="open" label="Notoak" onPress={() => togglePane($)} />
+        {await next(e)}
+      </Box>
+    );
   });
 
   on("ui.focus", { component: "Pane", requestId: PANE }, ($, e, next) => {
@@ -107,7 +121,21 @@ export const register: Register = (on, options) => {
   on("ui.render", { component: "Pane", requestId: PANE }, async ($, e) => {
     const { Box, Button, Input, Text } = $.ui.resolve(e);
     const v = await read($, view);
-    const width = e.props.bodyColumns - 4;
+    const isDesktop = e.surface === "desktop";
+    const isBar = isDesktop && !v.isOpen;
+    hasBar = isDesktop;
+    const isWide = e.props.bodyColumns >= WIDE;
+    // The space a desktop button keeps around its label, so that a card's text stands under its title.
+    const inset = isDesktop ? "xs" : 0;
+    // The columns inside a card: its border and padding take four.
+    const width = Math.floor(e.props.bodyColumns * (isWide ? 0.48 : 1)) - 4;
+    const card = {
+      flexDirection: "column",
+      borderStyle: "round",
+      borderColor: "promptBorder",
+      paddingX: 1,
+      ...(isDesktop && { backgroundColor: "userMessageBackgroundHover" }),
+    } as const;
     if (!e.props.isFocused) hasKeyboard = false;
 
     const notes = listed?.filter(isNote);
@@ -118,66 +146,140 @@ export const register: Register = (on, options) => {
         ? `No notes yet. Notes are kept in ${await folder($)}.`
         : `No notes match “${v.search}”.`;
     return (
-      <Box flexDirection="column">
-        <Box flexDirection="row" gap={2}>
-          <Text weight="bold">Notoak</Text>
+      <Box
+        flexDirection="column"
+        gap={1}
+        {...(isDesktop && { paddingY: 1, paddingX: "sm" })}
+      >
+        <Box flexDirection="row" gap={2} justifyContent="space-between">
+          {!isDesktop && <Text weight="bold">Notoak</Text>}
           <Input
             key={searchKey(v.fill)}
             placeholder="Search notes"
-            submitLabel={e.surface === "desktop" ? undefined : "Search notes"}
+            submitLabel={isDesktop ? undefined : "Search notes"}
             value={v.searchField}
             onInput={(wanted) => onSearch($, clean(wanted))}
             onSubmit={(wanted) => onSearchEnter($, clean(wanted))}
           />
         </Box>
-        <Box flexDirection="column" borderStyle="single">
+        <Box {...card} gap={isDesktop ? 1 : 0}>
+          {!isBar && (
+            <Input
+              key={titleKey(v.fill)}
+              placeholder="Title"
+              submitLabel={isDesktop ? undefined : "save"}
+              rows={isDesktop ? 2 : 1}
+              autoFocus
+              value={v.title}
+              onInput={(title) => onTyped($, v.fill, { title: oneLine(title) })}
+              onSubmit={(title) =>
+                onEnter($, v.fill, { title: oneLine(title) })
+              }
+            />
+          )}
           <Input
-            key={titleKey(v.fill)}
-            placeholder="Title"
-            submitLabel="save"
-            autoFocus
-            value={v.title}
-            onInput={(title) => onTyped($, v.fill, { title: clean(title) })}
-            onSubmit={(title) => onEnter($, v.fill, { title: clean(title) })}
-          />
-          <Input
-            key={`Text ${v.fill}`}
+            key={textKey(v.fill)}
             placeholder="Take a note…"
-            submitLabel="save"
-            rows={4}
+            submitLabel={isDesktop ? undefined : "save"}
+            rows={isBar ? 2 : 4}
+            {...(isBar && { autoFocus: true })}
             value={v.text}
             onInput={(text) => onTyped($, v.fill, { text: clean(text) })}
             onSubmit={(text) => onEnter($, v.fill, { text: clean(text) })}
           />
+          {((isDesktop && !isBar) || v.isEdit || v.message !== "") && (
+            <Box flexDirection="row" gap={2} justifyContent="space-between">
+              <Box flexDirection="row" gap={2} flexShrink={1}>
+                {v.isEdit && (
+                  <Button
+                    key="Archive"
+                    label="Archive"
+                    onPress={() => onArchive($)}
+                  />
+                )}
+                {v.message !== "" && <Text>{v.message}</Text>}
+              </Box>
+              {isDesktop && !isBar && (
+                <Button key="save" label="save" onPress={() => enter($)} />
+              )}
+            </Box>
+          )}
         </Box>
-        {v.isEdit && (
-          <Button key="Archive" label="Archive" onPress={() => onArchive($)} />
-        )}
-        {v.message !== "" && <Text>{v.message}</Text>}
         {isNone && <Text dimColor>{none}</Text>}
-        {found?.map((note) => (
-          <Box flexDirection="column" paddingLeft={2}>
-            {canOpen(note) ? (
-              <Button
-                key={note.name}
-                plain
-                label={oneRow(shownTitle(note), width)}
-                onPress={() => onChoose($, note.name)}
-              />
-            ) : (
-              <Text wrap="truncate-end">{oneRow(shownTitle(note), width)}</Text>
-            )}
-            {preview(note).map((line) => (
-              <Text dimColor wrap="truncate-end">
-                {`  ${oneRow(line, width)}`}
-              </Text>
-            ))}
-          </Box>
-        ))}
+        <Box
+          flexDirection={isWide ? "row" : "column"}
+          flexWrap={isWide ? "wrap" : "nowrap"}
+          alignItems={isWide ? "flex-start" : "stretch"}
+          rowGap={1}
+          columnGap={1}
+        >
+          {found?.map((note) => (
+            <Box {...card} {...(isWide && { width: "48%" })}>
+              {canOpen(note) ? (
+                <Button
+                  key={note.name}
+                  plain
+                  onPress={() => onChoose($, note.name)}
+                >
+                  <Text weight="semibold" size="heading">
+                    {oneRow(shownTitle(note), width)}
+                  </Text>
+                </Button>
+              ) : (
+                <Box paddingLeft={inset}>
+                  <Text weight="semibold" size="heading" wrap="truncate-end">
+                    {oneRow(shownTitle(note), width)}
+                  </Text>
+                </Box>
+              )}
+              <Box flexDirection="column" paddingLeft={inset}>
+                {preview(note).map((line) => (
+                  <Text dimColor wrap="truncate-end">
+                    {oneRow(line, width + 1) || " "}
+                  </Text>
+                ))}
+              </Box>
+              {!isLossy(note) && (
+                <Box flexDirection="row" gap={2} marginTop={isDesktop ? 1 : 0}>
+                  {canOpen(note) && (
+                    <Button
+                      key={`${note.name} Edit`}
+                      label="Edit"
+                      plain
+                      dimColor
+                      onPress={() => onChoose($, note.name)}
+                    />
+                  )}
+                  <Button
+                    key={`${note.name} Archive`}
+                    label="Archive"
+                    plain
+                    dimColor
+                    onPress={() => onArchiveCard($, note.name)}
+                  />
+                </Box>
+              )}
+            </Box>
+          ))}
+        </Box>
       </Box>
     );
   });
 };
+
+async function togglePane($: EngineInterface): Promise<void> {
+  const panes = await $.ui.panes();
+  if (panes.some((pane) => pane.id === PANE && pane.isShown)) {
+    return $.ui.close({ id: PANE });
+  }
+  await openPane($, false);
+}
+
+async function openPane($: EngineInterface, isWriting: boolean) {
+  await fillFields($, box, "", isWriting);
+  await load($);
+  return $.ui.open({ id: PANE, title: "Notoak", focus: true });
+}
 
 // The host hands the setting over as typed and would take a path that is not full from the open
 // project, so such a path is taken from the home folder.
@@ -239,8 +341,10 @@ async function fillFields(
   $: EngineInterface,
   next: Box,
   message: string,
+  isWriting = false,
 ): Promise<void> {
   box = next;
+  isOpen = isWriting || next.loaded !== undefined || isUnsaved(next);
   fill += 1;
   const from = fill;
   await update($, view, (v) => ({
@@ -250,6 +354,7 @@ async function fillFields(
     text: next.text,
     searchField: v.search,
     isEdit: next.loaded !== undefined,
+    isOpen,
     message,
   }));
   await store($);
@@ -264,7 +369,10 @@ async function onTyped(
   setTyped(change);
   await store($);
   if (from !== fill) return;
-  await update($, view, (v) => (v.message ? { ...v, message: "" } : v));
+  isOpen = true;
+  await update($, view, (v) =>
+    v.message !== "" || !v.isOpen ? { ...v, message: "", isOpen: true } : v,
+  );
 }
 
 // The box stays the same object when nothing changed, so an Enter alone is not text typed meanwhile.
@@ -286,7 +394,7 @@ async function act(
     await action();
   } catch {
     isEnterWaiting = false;
-    await fillFields($, box, cannotSave(await folder($)));
+    await fillFields($, box, cannotSave(await folder($)), isOpen);
   } finally {
     isBusy = false;
   }
@@ -294,7 +402,7 @@ async function act(
     isEnterWaiting = false;
     return enter($);
   }
-  await focus($, titleKey(fill));
+  await focus($, hasBar && !isOpen ? textKey(fill) : titleKey(fill));
   await load($);
 }
 
@@ -363,7 +471,7 @@ async function onSearchEnter(
   wanted: string,
 ): Promise<void> {
   await onSearch($, wanted);
-  await fillFields($, box, "");
+  await fillFields($, box, "", isOpen);
   await focus($, searchKey(fill));
 }
 
@@ -388,6 +496,7 @@ function enter($: EngineInterface): Promise<void> {
       // Only spaces are drawn again, so that the box and the fields never differ.
       if (isNote(box)) await fillFields($, EMPTY, "");
       else if (box.title + box.text !== "") await fillFields($, box, "");
+      else if (isOpen && !box.loaded) await fillFields($, EMPTY, "");
       return;
     }
     const next = typedSince(submitted, note);
@@ -432,6 +541,15 @@ function onArchive($: EngineInterface): Promise<void> {
   });
 }
 
+// A note that is not in the fields is archived as it is in its file; the fields stay as they are.
+function onArchiveCard($: EngineInterface, name: string): Promise<void> {
+  if (box.loaded?.name === name) return onArchive($);
+  return act($, async () => {
+    await archiveFile($, name);
+    await fillFields($, box, ARCHIVED, isOpen);
+  });
+}
+
 // What to leave in the fields after a file call: nothing, or the text typed meanwhile.
 function typedSince(submitted: Box, loaded?: Loaded): Box {
   if (box === submitted) return EMPTY;
@@ -448,6 +566,10 @@ function searchKey(fill: number): string {
 
 function titleKey(fill: number): string {
   return `Title ${fill}`;
+}
+
+function textKey(fill: number): string {
+  return `Text ${fill}`;
 }
 
 function join(folder: string, name: string): string {
@@ -486,6 +608,11 @@ function isUnsaved(box: Box): boolean {
 // the character it keeps for images.
 function clean(text: string): string {
   return text.replace(/[^\P{Cc}\t\n\r]|\u{10eeee}/gu, "");
+}
+
+// The desktop's title field holds two lines, and a title is one.
+function oneLine(text: string): string {
+  return clean(text).replace(/[\r\n]+/g, " ");
 }
 
 // A row that opens with a combining mark can be refused too.

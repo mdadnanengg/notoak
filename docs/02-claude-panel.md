@@ -32,9 +32,12 @@ Checked against Claude Code's official documentation and the API types of versio
 | A pane is opened with `$.ui.open({ id, title, focus })` and drawn by a `ui.render` hook on `Pane`; the answer says whether a surface placed it | The pane; a plain reply when it was not placed |
 | The UI is built from the host's own elements, including a text field that takes `rows` for several lines, `onInput` on every change and `onSubmit` on Enter | No HTML or CSS. Enter saves. A new line is typed the way it is in the prompt box |
 | A field keeps what is typed in it until it is drawn under another key, and the terminal empties a field on Enter | Fields are filled or emptied by drawing them under a new key, then the keyboard is put back with `$.ui.focus` |
-| A field is cut after 100,000 characters over the whole pane, and the desktop app's fields stop typing at 16,384 | A note longer than 16,384 characters is listed but cannot be opened, so a cut text is never saved |
+| A field is cut after 100,000 characters over the whole pane, and the desktop app's fields stop typing at 16,384 | A note longer than 16,384 characters is listed and can be archived but cannot be opened, so a cut text is never saved |
 | The host refuses to draw a pane that holds a control character other than a tab or a line break, or U+10EEEE | They are left out of what is drawn and typed; a note that holds one is listed but cannot be opened |
 | A text is read as UTF-8, and a byte that is not shows as U+FFFD | A note that holds U+FFFD is listed but cannot be opened or archived, so what the file held is never lost |
+| In the desktop app a field of one line has a fixed width and a field of several lines fills the panel. Every field with an Enter hint gets a button of its own; without a hint Enter submits and Shift+Enter makes a new line | There the title has two lines and no field has a hint; one **save** button stands under the fields |
+| A mod can draw in the line under the prompt (`SessionMode`), in the row above the prompt and in the desktop app's right-click menu; not in the prompt box, its plus menu, the top bar or its three-dot menu. In the desktop app's line under the prompt only text and buttons are kept | One Notoak button in the line under the prompt, beside what other mods draw there |
+| A pane's keyboard is refused while another element holds it, such as a button the terminal's keys are on | After the button the panel can open without the keyboard; `/note` gives it the keyboard |
 | A submit starts no model turn unless the mod asks for one | Saving sends nothing to the model |
 | `$.fs` offers read, write, list, exists and stat. Write creates missing folders and replaces the file in place, not all-or-nothing. There is no move, rename or delete | Archiving is a copy, a check, then emptying the original |
 | A listing gives each file's name, size and modified time | Only changed files need re-reading |
@@ -78,24 +81,24 @@ Plain functions with no `$`, so they can be tested outside Claude Code: parse a 
 
 ### Interface
 
-- **Open:** `/note` opens the pane with the keyboard in the title field. If no surface can place the pane, the command replies "Notoak could not open its panel here." Every reply is display-only.
-- **Quick box:** a one-line title field and a several-line note field. Enter in either saves the note, shows "Saved", clears both fields and puts the new note on top. The Enter hint on each field reads `save`. Messages are a line under the quick box, until the next change. Text typed while a file is being read or written stays in the fields, and an Enter on it saves it once that is done. When nothing can be saved because both fields are empty or only spaces, nothing happens.
+- **Open:** `/note` opens the pane with the keyboard in the title field. The Notoak button in the line under the prompt opens the pane, and closes it when it is shown; unsaved text stays. The button shows nothing when no surface can place the pane. If no surface can place the pane, the command replies "Notoak could not open its panel here." Every reply is display-only.
+- **Quick box:** a one-line title field and a several-line note field. In the desktop app the title field is two lines tall, and a line break typed in it becomes a space. There the box is one two-line note field until it is typed in, opened by `/note`, holds unsaved text or holds a note being edited; a save, or **save** with both fields empty, closes it again. Enter in either saves the note, shows "Saved", clears both fields and puts the new note on top. The Enter hint on each field reads `save`; the desktop app has one `save` button instead. Messages are a line in the quick box, under the fields, until the next change. Text typed while a file is being read or written stays in the fields, and an Enter on it saves it once that is done. When nothing can be saved because both fields are empty or only spaces, nothing happens.
 - **Unsaved text:** written to the mod's store on every change and cleared on save, so it is still there after a redraw, a reload of the mod or a restart of Claude Code. Ctrl+C in a field empties that field in the terminal, as it empties the prompt box, and counts as a change.
-- **List:** each note is one entry: shown title, then up to three lines of text. A line of text that stands in for a missing title is not repeated. Text that does not fit a row is cut.
+- **List:** each note is one card: shown title, up to three lines of text, then **Edit** and **Archive**. From 80 columns two cards stand side by side. A line of text that stands in for a missing title is not repeated. Text that does not fit a row is cut.
 - **Search:** a field above the list that narrows it on every change, by the rule in the contract. Enter does nothing more; its hint reads `Search notes` except in the desktop app, which would draw it as a button.
-- **Edit:** choosing an entry loads it into the quick box with **Archive** beside it; Enter saves the edit. Enter on an edit that changed nothing empties the fields and writes nothing. Unsaved text in the box is first saved as Enter would save it; if that fails the box stays as it is.
-- **Archive:** no question is asked, because it can be undone in VS Code or by moving the file back. It shows "Note archived". An unsaved edit is first saved as Enter would save it; if that fails, or the note changed elsewhere, nothing is archived.
+- **Edit:** choosing an entry, by its title or **Edit**, loads it into the quick box with **Archive** beside it; Enter saves the edit. Enter on an edit that changed nothing empties the fields and writes nothing. Unsaved text in the box is first saved as Enter would save it; if that fails the box stays as it is.
+- **Archive:** no question is asked, because it can be undone in VS Code or by moving the file back. It shows "Note archived". An unsaved edit is first saved as Enter would save it; if that fails, or the note changed elsewhere, nothing is archived. **Archive** on a card archives that note as it is in its file and leaves the quick box as it is, unless the note is the one being edited. A note that cannot be opened can be archived from its card, except one that is not UTF-8.
 - **Keys:** Escape hands the keyboard back to the prompt box, as it does for every pane.
 
 ### Privacy
 
 - The module calls only `$.ui`, `$.command`, `$.fs`, `$.state`, `$.store` and `$.env`, and reads the one setting passed to it. It calls none of: `$.process`, the network, `$.model`, `$.tool`, `$.prompt`, `$.agent`.
-- No hook on prompts, tools or the system prompt is registered.
-- **`/note some text` is not part of version 1.** It was to be added only if question 1 in the tracker is answered "no". The answer is that it can: in print mode the typed line is part of the next request.
+- No hook on prompts, tools or the system prompt is registered. The hooks are the session's start, a surface joining it, the command, the panel's focus, and the drawing of the pane and of the line under the prompt.
+- **`/note some text` is not part of version 1.** It was to be added only if question 1 in the tracker is answered "no". The answer is that it can: in print mode and in the desktop app the typed line is part of the next request.
 
 ### Design
 
-The layout, words and states are those in the tracker. The pane uses the host's own text fields and buttons, so it follows every theme and adds no colour.
+The layout, words and states are those in the tracker. The pane uses the host's own text fields and buttons, so it follows every theme and adds no colour; the cards' border and background are the host theme's.
 
 ## Testing
 

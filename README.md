@@ -21,16 +21,24 @@ In VS Code, a side bar with two lists; a note opens as its text file in an edito
 In Claude Code, a panel beside the conversation:
 
 ```
-NOTOAK                        [ Search notes ]
+NOTOAK
+[ Search notes ]
 +------------------------------------------+
 | Title                                    |
 | Take a note…                             |
+|                                   [save] |
 +------------------------------------------+
-  Standup points
-    - finish the login fix
-    - ask about the deploy
-  Redis commands
-    SET key value EX 60
++------------------------------------------+
+| Standup points                           |
+| - finish the login fix                   |
+| - ask about the deploy                   |
+| Edit  Archive                            |
++------------------------------------------+
++------------------------------------------+
+| Redis commands                           |
+| SET key value EX 60                      |
+| Edit  Archive                            |
++------------------------------------------+
 ```
 
 ## Install
@@ -45,9 +53,9 @@ claude --plugin-dir path/to/notoak/apps/claude-code
 
 For every session, set the environment variable `CLAUDE_CODE_PLUGIN_DIRS` to the full path of `apps/claude-code`.
 
-Type `/note` to open the panel. Enter saves the note, Tab moves to the next field or note, and Escape hands the keyboard back. The folder setting is called Notoak in `/config`.
+Click **Notoak** in the line under the prompt to open or close the panel, or type `/note` to open it. Enter saves the note, Tab moves to the next field or note, and Escape hands the keyboard back. Each note has **Edit** and **Archive**. The folder setting is called Notoak in `/config`.
 
-A note longer than 16,384 characters, or one that holds control characters or is not UTF-8, is listed in the panel but can only be opened in another editor.
+A note longer than 16,384 characters, or one that holds control characters or is not UTF-8, is listed in the panel but can only be opened in another editor. All but one that is not UTF-8 can be archived from the panel.
 
 It needs Claude Code 2.1.287 or later in the terminal, or extension 2.1.299 or later in the VS Code chat panel. It is not available in ordinary Claude chat.
 
@@ -78,7 +86,7 @@ The exact rules are in the [storage contract](packages/note-format/README.md).
 - If you put the folder inside a cloud-drive folder, that provider syncs it. Notoak plays no part in that and makes no promise about it.
 - While running, Notoak makes no network request. Installing and updating it go through the stores and GitHub, and use the network.
 - In Claude Code, the panel and its command start no model turn, register no tool and change nothing the model is told. The reply to `/note` is display-only and never contains note text.
-- A Claude Code mod is not sandboxed: it runs with your own access. It can read and write files, start processes, make network requests and see prompts and tool calls. Notoak's mod uses only reading, writing and listing files in the notes folder, its pane, its one command, its session state, its own store, its one setting, and the home-folder environment variable.
+- A Claude Code mod is not sandboxed: it runs with your own access. It can read and write files, start processes, make network requests and see prompts and tool calls. Notoak's mod uses only reading, writing and listing files in the notes folder, its pane and its one button, its one command, its session state, its own store, its one setting, and the home-folder environment variable.
 - The VS Code extension shows no custom page, so nothing can run a note's content.
 
 What is not promised: Claude Code can read any file it is allowed to read. If you ask it about a note, or keep the notes folder inside a project, it can read your notes like any other file. The default folder is outside every project for this reason.
