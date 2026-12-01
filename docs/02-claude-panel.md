@@ -31,12 +31,16 @@ Checked against Claude Code's official documentation and the API types of versio
 | The module has no Node APIs, no timers and no file or network access of its own; everything outside goes through `$` | No `fs` or `path` imports; no packages; no timer-based refresh |
 | A pane is opened with `$.ui.open({ id, title, focus })` and drawn by a `ui.render` hook on `Pane`; the answer says whether a surface placed it | The pane; a plain reply when it was not placed |
 | The UI is built from the host's own elements, including a text field that takes `rows` for several lines, `onInput` on every change and `onSubmit` on Enter | No HTML or CSS. Enter saves. A new line is typed the way it is in the prompt box |
+| A field keeps what is typed in it until it is drawn under another key, and the terminal empties a field on Enter | Fields are filled or emptied by drawing them under a new key, then the keyboard is put back with `$.ui.focus` |
+| A field is cut after 100,000 characters over the whole pane, and the desktop app's fields stop typing at 16,384 | A note longer than 16,384 characters is listed but cannot be opened, so a cut text is never saved |
+| The host refuses to draw a pane that holds a control character other than a tab or a line break, or U+10EEEE | They are left out of what is drawn and typed; a note that holds one is listed but cannot be opened |
 | A submit starts no model turn unless the mod asks for one | Saving sends nothing to the model |
-| `$.fs` offers read, write, list, exists and stat. Write creates missing folders. There is no move, rename or delete | Archiving is a copy, a check, then emptying the original |
+| `$.fs` offers read, write, list, exists and stat. Write creates missing folders and replaces the file in place, not all-or-nothing. There is no move, rename or delete | Archiving is a copy, a check, then emptying the original |
 | A listing gives each file's name, size and modified time | Only changed files need re-reading |
-| `$.store` is kept between sessions; `$.state` is for the session | Unsaved text goes in the store |
-| A setting is a `userConfig` field in the manifest; one of its types is `directory`; users change it in the configuration panel | The folder setting |
-| A command is registered at session start and answered by a `command.run` hook. Its reply is read by the model unless returned as display-only | The reply to `/note` is display-only and never contains note text |
+| `$.store` is kept between sessions and shared by all of them; `$.state` is for the session | Unsaved text goes in the store. It holds one unsaved text: the last one typed in any session |
+| A setting is a `userConfig` field in the manifest; one of its types is `directory`; users change it in the configuration panel. In the terminal that is a plain text box; the value is handed over as typed, `~` is not expanded, and an emptied field is an empty text | The folder setting; a path that is not full is taken from the home folder |
+| A command is registered at session start and answered by a `command.run` hook. Its reply is read by the model unless returned as display-only; the line typed after the command can be read by it either way | The reply to `/note` is display-only and never contains note text |
+| `claude plugin validate` follows `$` only into functions declared at the top of a file | Helpers are top-level functions |
 
 ### Files added
 
@@ -51,39 +55,42 @@ apps/claude-code/
 tests/conformance.test.ts
 eslint.config.mjs
 .github/workflows/check.yml
-package.json                       adds ESLint, Vitest and TypeScript, and the scripts lint, test and check
+package.json                       adds ESLint, Vitest and TypeScript, with typescript-eslint and @types/node
+                                   so that they can read TypeScript and the test can read files, and the
+                                   scripts lint, typecheck, test and check
+.gitignore                         leaves out the types Claude Code writes into the mod's folder
 ```
 
 ### `hooks/notes.ts`
 
-Plain functions with no `$`, so they can be tested outside Claude Code: parse a file's text into title and text; build a file's text from title and text; shown title; is-a-note; sort; search; the name for a new note from a time and the set of names in use; whether two notes have the same title and text.
+Plain functions with no `$`, so they can be tested outside Claude Code: parse a file's text into title and text; build a file's text from title and text; shown title; is-a-note; sort; search; the name for a new note from a time and the set of names in use; the time a name stands for; whether two notes have the same title and text.
 
 ### Storage
 
-- **Folder:** the `folder` setting, of type `directory`; when empty, `Notoak` under the home folder, read from the `USERPROFILE` environment variable on Windows and `HOME` elsewhere. Created by the first save.
-- **Loading:** list the folder; for each `.txt` file of at most 1 MB, re-read it only if its name, size or modified time differ from the last load. A file that cannot be read is skipped. The `archive` folder is not loaded.
+- **Folder:** the `folder` setting, of type `directory`; when empty, `Notoak` under the home folder, read from the `USERPROFILE` environment variable on Windows and `HOME` elsewhere. A path that is not full, with or without `~/` in front, is taken from the home folder, so notes never land in the open project. Created by the first save.
+- **Loading:** list the folder; for each `.txt` file of at most 1 MB (1,048,576 bytes), re-read it only if its name, size or modified time differ from the last load. A file that cannot be read is skipped. The `archive` folder is not loaded.
 - **Refresh:** when the pane opens, when it takes the keyboard, and after each save or archive.
 - **New note:** the name rule in the contract; check that the name is free, then write.
 - **Edit:** the conflict rule in the contract, comparing title and text.
-- **Archive:** the three steps in the contract, stopping at the first failure.
+- **Archive:** the three steps in the contract, stopping at the first failure. The note archived is the one in the file at that moment.
 - **Failure:** a failed write shows the "cannot save" message and leaves the typed text where it was.
 
 ### Interface
 
 - **Open:** `/note` opens the pane with the keyboard in the title field. If no surface can place the pane, the command replies "Notoak could not open its panel here." Every reply is display-only.
-- **Quick box:** a one-line title field and a several-line note field. Enter in either saves the note, shows "Saved", clears both fields and puts the new note on top. The Enter hint on each field reads `save`.
-- **Unsaved text:** written to the mod's store on every change and cleared on save, so it is still there after a redraw, a reload of the mod or a restart of Claude Code.
-- **List:** each note is one entry: shown title, then up to three lines of text.
-- **Search:** a field above the list that narrows it on every change, by the rule in the contract.
-- **Edit:** choosing an entry loads it into the quick box with **Archive** beside it; Enter saves the edit.
-- **Archive:** no question is asked, because it can be undone in VS Code or by moving the file back. It shows "Note archived".
+- **Quick box:** a one-line title field and a several-line note field. Enter in either saves the note, shows "Saved", clears both fields and puts the new note on top. The Enter hint on each field reads `save`. Messages are a line under the quick box, until the next change. Text typed while a file is being read or written stays in the fields. When nothing can be saved because both fields are empty or only spaces, nothing happens.
+- **Unsaved text:** written to the mod's store on every change and cleared on save, so it is still there after a redraw, a reload of the mod or a restart of Claude Code. Ctrl+C in a field empties that field in the terminal, as it empties the prompt box, and counts as a change.
+- **List:** each note is one entry: shown title, then up to three lines of text. A line of text that stands in for a missing title is not repeated. Text that does not fit a row is cut.
+- **Search:** a field above the list that narrows it on every change, by the rule in the contract. Enter does nothing more; its hint reads `Search notes` except in the desktop app, which would draw it as a button.
+- **Edit:** choosing an entry loads it into the quick box with **Archive** beside it; Enter saves the edit. Enter on an edit that changed nothing empties the fields and writes nothing. Unsaved text in the box is first saved as Enter would save it; if that fails the box stays as it is.
+- **Archive:** no question is asked, because it can be undone in VS Code or by moving the file back. It shows "Note archived". An unsaved edit is first saved as Enter would save it; if that fails, or the note changed elsewhere, nothing is archived.
 - **Keys:** Escape hands the keyboard back to the prompt box, as it does for every pane.
 
 ### Privacy
 
 - The module calls only `$.ui`, `$.command`, `$.fs`, `$.state`, `$.store` and `$.env`, and reads the one setting passed to it. It calls none of: `$.process`, the network, `$.model`, `$.tool`, `$.prompt`, `$.agent`.
 - No hook on prompts, tools or the system prompt is registered.
-- **`/note some text` is not part of version 1.** Whether the line a user types after a command reaches the model is not documented. It is added only if question 1 in the tracker is answered "no".
+- **`/note some text` is not part of version 1.** It was to be added only if question 1 in the tracker is answered "no". The answer is that it can: in print mode the typed line is part of the next request.
 
 ### Design
 
@@ -97,7 +104,7 @@ The layout, words and states are those in the tracker. The pane uses the host's 
 | The pane's behaviour | `apps/claude-code/tests/notoak.test.ts`, run by `claude plugin test`, with the file calls stubbed: save, empty save refused, edit, conflict, each step of archive failing in turn, unsaved text kept, the pane not placed |
 | The manifest and the module's calls | `claude plugin validate apps/claude-code --strict` |
 | By hand, in Claude Code | Every acceptance criterion marked *(by hand)* below, in the terminal and in the desktop app |
-| Every pull request | `.github/workflows/check.yml` runs `npm run check`: format, lint, typecheck and the Vitest tests |
+| Every pull request | `.github/workflows/check.yml` runs `npm run check`: format, lint, typecheck and the Vitest tests. The typecheck covers the format module and the conformance test; the types the rest of the mod needs are written by Claude Code and are not in the repository |
 
 ## Acceptance criteria
 

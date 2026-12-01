@@ -1,0 +1,14 @@
+{
+  "name": "notoak",
+  "version": "0.1.0",
+  "description": "Notes beside your work, as plain text files you own.",
+  "author": { "name": "Mohammad Adnan" },
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "folder": {
+      "type": "directory",
+      "title": "Notoak",
+      "description": "Folder where Notoak keeps your notes. Leave empty to use the Notoak folder in your home folder."
+    }
+  }
+}
