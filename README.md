@@ -37,7 +37,17 @@ NOTOAK                        [ Search notes ]
 
 ### Claude Code
 
-Not available yet; delivered by [#3](https://github.com/mdadnanengg/notoak/issues/3).
+Load the panel from a copy of this repository. In the terminal:
+
+```
+claude --plugin-dir path/to/notoak/apps/claude-code
+```
+
+For every session, set the environment variable `CLAUDE_CODE_PLUGIN_DIRS` to the full path of `apps/claude-code`.
+
+Type `/note` to open the panel. Enter saves the note, Tab moves to the next field or note, and Escape hands the keyboard back. The folder setting is called Notoak in `/config`.
+
+A note longer than 16,384 characters, or one that holds control characters, is listed in the panel but can only be opened in another editor.
 
 It needs Claude Code 2.1.287 or later in the terminal, or extension 2.1.299 or later in the VS Code chat panel. It is not available in ordinary Claude chat.
 

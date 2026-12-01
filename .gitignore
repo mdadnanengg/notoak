@@ -15,3 +15,7 @@ dist/
 
 # packaged extension
 *.vsix
+
+# written by Claude Code when it loads the mod from this folder
+apps/claude-code/.claude-plugin/types/
+apps/claude-code/tsconfig.json
