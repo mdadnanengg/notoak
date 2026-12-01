@@ -1,0 +1,96 @@
+# Notoak
+
+Notes beside your work, as plain text files you own.
+
+## What it looks like
+
+In VS Code, a side bar with two lists; a note opens as its text file in an editor tab:
+
+```
+ activity bar    side bar                             editor
++-----+  NOTOAK                          ...   | app.ts | 20261130-101502-114.txt x |
+| [ ] |  v NOTES                   + search r  | 1  Standup points                  |
+| [ ] |     [=] Standup points                 | 2                                  |
+| [ ] |     [=] Redis commands                 | 3  - finish the login fix          |
+| [N] |     [=] Ideas                          | 4  - ask about the deploy          |
++-----+  v ARCHIVED NOTES                      |                                    |
+            [=] Old ideas                      |                                    |
+            [=] Last sprint                    |                                    |
+```
+
+In Claude Code, a panel beside the conversation:
+
+```
+NOTOAK                        [ Search notes ]
++------------------------------------------+
+| Title                                    |
+| Take a note…                             |
++------------------------------------------+
+  Standup points
+    - finish the login fix
+    - ask about the deploy
+  Redis commands
+    SET key value EX 60
+```
+
+## Install
+
+### Claude Code
+
+Not available yet; delivered by [#3](https://github.com/mdadnanengg/notoak/issues/3).
+
+It needs Claude Code 2.1.287 or later in the terminal, or extension 2.1.299 or later in the VS Code chat panel. It is not available in ordinary Claude chat.
+
+### VS Code
+
+Not available yet; delivered by [#4](https://github.com/mdadnanengg/notoak/issues/4).
+
+## How your notes are stored
+
+Every note is one plain `.txt` file that you can open in any editor. The first line is the title. After an empty line comes the text:
+
+```
+Standup points
+
+- finish the login fix
+- ask about the deploy
+```
+
+The files are in the `Notoak` folder in your home folder, unless you choose another folder in the settings. The folder is created when you save your first note. A new note's file is named after the date and time you made it, and any `.txt` file you put in the folder yourself is a note too. The list shows the most recently changed note first.
+
+Archiving a note moves it to the `archive` folder inside the notes folder. You can restore it from VS Code. Notoak never deletes a note: to remove one for good, delete its file.
+
+The exact rules are in the [storage contract](packages/note-format/README.md).
+
+## Privacy
+
+- Your notes are files in a local folder. Notoak never uploads them, has no account and collects nothing.
+- If you put the folder inside a cloud-drive folder, that provider syncs it. Notoak plays no part in that and makes no promise about it.
+- While running, Notoak makes no network request. Installing and updating it go through the stores and GitHub, and use the network.
+- In Claude Code, the panel and its command start no model turn, register no tool and change nothing the model is told. The reply to `/note` is display-only and never contains note text.
+- A Claude Code mod is not sandboxed: it runs with your own access. It can read and write files, start processes, make network requests and see prompts and tool calls. Notoak's mod uses only reading, writing and listing files in the notes folder, its pane, its one command, its session state, its own store, its one setting, and the home-folder environment variable.
+- The VS Code extension shows no custom page, so nothing can run a note's content.
+
+What is not promised: Claude Code can read any file it is allowed to read. If you ask it about a note, or keep the notes folder inside a project, it can read your notes like any other file. The default folder is outside every project for this reason.
+
+## What Notoak does not do
+
+- Formatting, tick-box checklists, images and attachments.
+- Lists that continue when you press Enter.
+- Deleting a note for good from inside Notoak.
+- Restoring a note from the Claude Code panel.
+- Folders, labels, colours, pinning and reminders.
+- Sync between computers by Notoak itself.
+- VS Code for the Web, and ordinary Claude chat.
+- Notes kept inside a project folder as a feature.
+- Good performance beyond about a thousand notes.
+
+Known limits of version 1:
+
+- In VS Code a note's tab is labelled with its file name, a date and time, not its title. The list shows the title.
+- If you use only the Claude Code panel, each archived note leaves an empty file behind, until you run the VS Code extension on the folder or remove the files by hand.
+- The Claude Code pane shows in the terminal, in local sessions of the desktop app's Code tab, and in the VS Code chat panel. It does not show in remote sessions of the desktop app.
+
+## Licence
+
+[MIT](LICENSE)

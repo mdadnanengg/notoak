@@ -1,0 +1,17 @@
+# operating system
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# editors
+.idea/
+.vscode/
+*.swp
+
+node_modules/
+
+# build output
+dist/
+
+# packaged extension
+*.vsix
