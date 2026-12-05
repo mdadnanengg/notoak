@@ -34,7 +34,7 @@ This document is the parent specification. Each part of the work has its own iss
 | First use | No setup step and no question. The empty view shows where notes are kept. |
 | Claude Code interface | A **Claude Code mod**: a pane beside the conversation. Not available in ordinary Claude chat. |
 | VS Code interface | **Native lists**, built from VS Code's tree views with no custom page: its own icon in the activity bar, a Notes list and an Archived Notes list. A note opens as its text file in an editor tab. Works in editors built on VS Code, such as Cursor. |
-| Order | The Claude Code panel first, as a small trial. The VS Code extension starts after the panel was used daily for a week and what was learned is written on issue #1. |
+| Order | The Claude Code panel first, as a small trial. The VS Code extension was to wait for a week of daily use; the owner started it on 2026-12-01, after one day of use, whose findings were built as #11. |
 | First version | Add, edit, archive and search notes in both interfaces; restore in VS Code; one quick way in from the keyboard in each. |
 | Saving | Claude Code panel: Enter saves, because Enter submits a text field there. VS Code: the note's file is saved about a second after typing stops. |
 | Changed elsewhere | Claude Code panel: the rule in the storage contract. VS Code: the editor's own handling of a file that changed on disk, which asks before overwriting. |
@@ -50,7 +50,7 @@ This document is the parent specification. Each part of the work has its own iss
 | Language | TypeScript | Both interfaces |
 | Claude Code interface | The Claude Code mod API: a plugin with one hooks module | Terminal needs Claude Code 2.1.287 or later; the VS Code chat panel needs extension 2.1.299 or later |
 | Claude Code panel UI | The host's own elements (text, text field, button) through the mod API | **Not HTML and CSS.** A mod's module has no document to draw into; it returns elements from a table the host provides |
-| VS Code interface | The VS Code Extension API: an activity-bar view container, two tree views, commands, the quick-pick box and ordinary text documents | No webview |
+| VS Code interface | The VS Code Extension API: an activity-bar view container, two tree views, commands, the quick-pick box, ordinary text documents, and a file provider for a new note's first tab | No webview |
 | Storage | The local file system, plain `.txt` files | |
 | File operations | VS Code: Node's `fs/promises`. Claude Code: the mod API's `$.fs`, which offers read, write, list, exists and stat | **Node's `fs` is not available inside a mod**, and `$.fs` has no move, rename or delete |
 | Build | VS Code: esbuild, one bundle. Claude Code: none; the module is loaded as written | |
@@ -116,7 +116,7 @@ One owner builds every part.
 |---|---|---|---|
 | 1 | #2 | Now | Both interfaces are built against the contract and the sample notes |
 | 2 | #3 | #2 is merged | The smallest working version; it proves the idea |
-| 3 | #4 | #3 is merged **and** the panel was used daily for a week, with findings written on #1 | Real use changes what the extension should do |
+| 3 | #4 | #3 is merged. Started on 2026-12-01 after one day of daily use instead of a week | The owner decided; what that day changed is #11 |
 | 4 | #5 | #4 is merged | Both interfaces exist and can be packaged |
 | 5 | #6 | #5 is merged | Checks the whole tool, then publishes |
 
@@ -162,6 +162,7 @@ notoak/
 │       │   ├── format.ts                    the storage contract as plain functions; no `vscode`, no `fs`
 │       │   ├── notes.ts                     file operations with Node's `fs/promises`
 │       │   ├── tree.ts                      the Notes and Archived Notes lists
+│       │   ├── newnote.ts                   the file provider behind a new note's tab
 │       │   └── autosave.ts                  saves an open note after typing stops
 │       └── test/notes.test.ts               the file operations, in a temporary folder
 ├── packages/
@@ -331,6 +332,8 @@ No notes; notes present; nothing archived; search with results; search with none
 ## Known limits of version 1
 
 - In VS Code a note's tab is labelled with its file name, a date and time, not its title. The list shows the title.
+- In VS Code a new note's first tab is not a plain file to the editor: *Reveal in File Explorer* is missing on it until the note is opened from the list.
+- In VS Code a file that already had a byte-order mark keeps it.
 - A person who uses only the Claude Code panel is left with an empty file for each archived note, until the VS Code extension is run on the folder or the files are removed by hand.
 - The Claude Code pane shows in the terminal, in local sessions of the desktop app's Code tab, and in the VS Code chat panel. It does not show in remote sessions of the desktop app.
 

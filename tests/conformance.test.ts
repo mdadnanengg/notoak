@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import expected from "../packages/note-format/fixtures/expected.json";
 import * as claudeCode from "../apps/claude-code/hooks/notes";
+import * as vscode from "../apps/vscode/src/format";
 
 const FIXTURES = join(
   import.meta.dirname,
@@ -31,7 +32,12 @@ beforeAll(() => {
 
 afterAll(() => rmSync(folder, { recursive: true }));
 
-describe.each([["Claude Code", claudeCode]])("%s", (_, format) => {
+type Format = Omit<typeof claudeCode, "sameNote">;
+
+describe.each<[string, Format]>([
+  ["Claude Code", claudeCode],
+  ["VS Code", vscode],
+])("%s", (_, format) => {
   function load(from: string) {
     const notes = readdirSync(from, { withFileTypes: true })
       .filter((entry) => entry.isFile())
@@ -88,6 +94,12 @@ describe.each([["Claude Code", claudeCode]])("%s", (_, format) => {
   test("the write example", () => {
     const { title, text, bytes } = expected.write;
     expect([...Buffer.from(format.build({ title, text }))]).toEqual(bytes);
+  });
+
+  test("a note with an empty text", () => {
+    const empty = { title: "A", text: "" };
+    expect(format.build(empty)).toBe("A\n\n\n");
+    expect(format.parse(format.build(empty))).toEqual(empty);
   });
 
   test("an existing file keeps Windows line endings if it contained any", () => {

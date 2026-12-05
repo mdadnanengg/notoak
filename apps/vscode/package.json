@@ -1,0 +1,124 @@
+{
+  "name": "notoak",
+  "displayName": "Notoak",
+  "version": "0.1.0",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.86.0"
+  },
+  "extensionKind": [
+    "ui"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onFileSystem:notoak"
+  ],
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "check": "tsc && npm run build"
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "notoak",
+          "title": "Notoak",
+          "icon": "media/notoak.svg"
+        }
+      ]
+    },
+    "views": {
+      "notoak": [
+        {
+          "id": "notoak.notes",
+          "name": "Notes",
+          "icon": "media/notoak.svg"
+        },
+        {
+          "id": "notoak.archived",
+          "name": "Archived Notes",
+          "icon": "media/notoak.svg"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "notoak.new",
+        "title": "Notoak: New Note",
+        "icon": "$(add)"
+      },
+      {
+        "command": "notoak.search",
+        "title": "Notoak: Search Notes",
+        "icon": "$(search)"
+      },
+      {
+        "command": "notoak.refresh",
+        "title": "Notoak: Refresh",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "notoak.archive",
+        "title": "Archive",
+        "icon": "$(archive)"
+      },
+      {
+        "command": "notoak.restore",
+        "title": "Restore",
+        "icon": "$(discard)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "notoak.new",
+          "when": "view == notoak.notes",
+          "group": "navigation@1"
+        },
+        {
+          "command": "notoak.search",
+          "when": "view == notoak.notes",
+          "group": "navigation@2"
+        },
+        {
+          "command": "notoak.refresh",
+          "when": "view == notoak.notes",
+          "group": "navigation@3"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "notoak.archive",
+          "when": "view == notoak.notes",
+          "group": "inline"
+        },
+        {
+          "command": "notoak.restore",
+          "when": "view == notoak.archived",
+          "group": "inline"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "notoak.archive",
+          "when": "false"
+        },
+        {
+          "command": "notoak.restore",
+          "when": "false"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Notoak",
+      "properties": {
+        "notoak.folder": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Folder where Notoak keeps your notes. Leave empty to use the Notoak folder in your home folder."
+        }
+      }
+    }
+  }
+}
