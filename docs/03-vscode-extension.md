@@ -1,6 +1,6 @@
 # Notoak part 3: VS Code extension (activity-bar icon, Notes and Archived Notes lists)
 
-**Issue:** [#4](https://github.com/mdadnanengg/notoak/issues/4) · **Priority:** medium · **Blocked by:** #3 · **Tracker:** [#1](https://github.com/mdadnanengg/notoak/issues/1) · **Wave 3:** starts when #3 is merged and the Claude Code panel was used daily for a week, with what was learned written on #1.
+**Issue:** [#4](https://github.com/mdadnanengg/notoak/issues/4) · **Priority:** medium · **Blocked by:** #3 · **Tracker:** [#1](https://github.com/mdadnanengg/notoak/issues/1) · **Wave 3:** was to start after a week of daily use of the Claude Code panel. The owner started it on 2026-12-01, after one day of use.
 
 ## Summary
 
@@ -19,7 +19,7 @@ After #3 notes can be written in Claude Code only. In an editor they are just te
 
 Decisions in the tracker that apply: VS Code interface, Protecting notes, Removing a note, Restoring a note, First use, First version, Saving, Changed elsewhere, No network at run time, the Technology table, and the storage contract.
 
-Step 0: read the findings from the week of use on #1 and adjust this document before building. A finding that changes the storage contract is raised on #1 first.
+Step 0: the findings of one day of use are what [#11](https://github.com/mdadnanengg/notoak/issues/11) changed: a button that is always in sight, and Edit and Archive in sight on every note. The activity-bar icon and the row actions already give the extension both, so nothing here changed. A finding that changes the storage contract is raised on #1 first.
 
 ### What the platform allows
 
@@ -29,9 +29,10 @@ Checked against the official VS Code extension documentation.
 |---|---|
 | An extension adds its own container to the activity bar through `contributes.viewsContainers`, with an icon that should be 24 by 24, one colour, and preferably an SVG | `media/notoak.svg` |
 | Views are contributed through `contributes.views`; buttons go in `view/title` (group `navigation`) and on rows in `view/item/context` (group `inline`) | The title-bar buttons and row actions |
-| Since VS Code 1.74 an extension starts by itself when one of its views opens | No start-up cost in a window where Notoak is not used; `engines` is at least 1.74 |
+| Since VS Code 1.74 an extension starts by itself when one of its views opens | No start-up cost in a window where Notoak is not used; `engines` is at least 1.74; it is 1.86 |
 | An extension of kind `ui` always runs on the user's own machine | `"extensionKind": ["ui"]`, so a remote session still reads the local notes folder |
-| A new document can be opened with a file path it will be saved to, before any file exists | New Note creates no file until text is typed |
+| A new document can be opened with a file path it will be saved to, before any file exists. Tried in VS Code 1.148: closing it untouched asks whether to save it, the first save replaces its tab and loses what is typed in that instant, saving it after its tab lost focus brings the tab back, and in a remote window it is saved on the other computer | Not used |
+| An extension can give the editor its own file provider for one kind of address | A new note's tab has such an address, so New Note creates no file until text is typed, and the first save is an ordinary save |
 | A folder outside the workspace is watched by passing its location in a relative pattern | Changes from the Claude Code panel and other programs refresh the lists |
 | A setting can have machine scope, which is not synced between computers | `notoak.folder` |
 
@@ -39,7 +40,7 @@ Checked against the official VS Code extension documentation.
 
 ```
 apps/vscode/
-├── package.json          manifest: view container, two views, three commands, one setting, extensionKind
+├── package.json          manifest: view container, two views, three commands and two row actions, one setting, extensionKind
 ├── tsconfig.json
 ├── esbuild.mjs           one bundle
 ├── .vscodeignore
@@ -49,6 +50,7 @@ apps/vscode/
 │   ├── format.ts         the storage contract as plain functions; no `vscode`, no `fs`
 │   ├── notes.ts          file operations with Node's `fs/promises`
 │   ├── tree.ts           the two lists
+│   ├── newnote.ts        the file provider behind a new note's tab
 │   └── autosave.ts       saves an open note after typing stops
 └── test/notes.test.ts
 tests/conformance.test.ts   also runs format.ts
@@ -56,7 +58,7 @@ tests/conformance.test.ts   also runs format.ts
 
 ### Storage
 
-`src/format.ts` holds the same plain functions as the mod's `hooks/notes.ts`, written separately. `src/notes.ts` does the file work:
+`src/format.ts` holds the same plain functions as the mod's `hooks/notes.ts`, written separately, and one more: what text typed in an editor still needs to follow the write rule. `src/notes.ts` does the file work:
 
 | Function | Does |
 |---|---|
@@ -68,7 +70,7 @@ tests/conformance.test.ts   also runs format.ts
 | `removeEmptyNotes(folder)` | The cleanup in the contract: zero-length, Notoak-style name, unchanged for more than one minute. Nothing else |
 | `searchNotes(notes, query)` | The search rule in the contract |
 
-- **Folder:** the setting `notoak.folder`; when empty, `Notoak` under the home folder, created when the first note is saved.
+- **Folder:** the setting `notoak.folder`; when empty, `Notoak` under the home folder, created when the first note is saved. A setting that is not a full path is taken from the home folder.
 - **Refresh:** on a file-change event for `*.txt` in the folder and its `archive`, and also whenever the view becomes visible, the window regains focus, or Refresh is used, because some folders raise no events.
 
 ### Interface
@@ -86,15 +88,18 @@ tests/conformance.test.ts   also runs format.ts
 | Command | Does |
 |---|---|
 | Notoak: New Note | Opens a new, empty note in an editor tab with the cursor on line 1. No file exists until text is typed and saved, so an empty note is never created |
-| Notoak: Search Notes | Opens the editor's quick-pick box listing every note; typing narrows it by title and text; choosing one opens it |
+| Notoak: Search Notes | Opens the editor's quick-pick box listing every note; typing narrows it by title and text; choosing one opens it. The notes are matched by the contract's search rule, because the box's own matching knows no Unicode forms |
 | Notoak: Refresh | Reloads both lists |
 
-One default keyboard shortcut for New Note, chosen while building after checking it is unused on a clean install and is not a Ctrl+Alt+letter combination on Windows, which clashes with typing on many keyboards. If no clean choice exists, the extension ships with none and the README says how to set one.
+The extension ships with no keyboard shortcut. Shift+Alt+N is unused in a clean VS Code on Windows, but could not be shown to be unused everywhere and types a character on macOS. The README says how to set one.
 
 **Opening and saving**
 
-- Selecting a row opens that note's file in an editor tab.
-- `src/autosave.ts` saves a note's document about one second after typing stops, and when its tab loses focus. It acts only on documents inside the notes folder.
+- Selecting a row opens that note's file in an editor tab, or shows the first tab of a new note as long as that is open.
+- A new note's first tab is read and written through `src/newnote.ts`. It starts with the empty lines of the write rule and the cursor on line 1. It is not a plain file to the editor, so *Reveal in File Explorer* is missing on it until the note is opened from the list.
+- `src/autosave.ts` saves a note's document about one second after typing stops, and when its tab loses focus. It acts only on documents inside the notes folder, and not on one larger than 1 MB, which the contract ignores.
+- Every save makes the document follow the write rule: it adds the empty line under the title and the final line ending and drops empty lines at the end. Lines down to the cursor stay, and nothing is added where the cursor is, because that would push the cursor down; a final line ending left out for that reason is added when the tab loses focus, unless that is because it was closed.
+- A file keeps Windows line endings if it contained any. The editor keeps a byte-order mark a file already had, and an extension cannot change that; a new note never gets one.
 - A document that is empty is not saved by the extension, so a note is never emptied by accident.
 - A note that changed on disk while it has unsaved typing is handled by the editor, which asks before overwriting.
 
@@ -102,11 +107,12 @@ One default keyboard shortcut for New Note, chosen while building after checking
 
 - **Archive** saves the note first if it has unsaved typing, moves the file, and shows "Note archived".
 - **Restore** moves it back and shows "Note restored".
+- Both close the note's tab, because typing in it would make the old file again. When the note could not be saved first, nothing is moved and its tab is shown.
 - Neither asks a question, because both can be undone.
 
 **Failure**
 
-A save or move that fails shows the "cannot save" message as an editor notification and changes nothing.
+A save or move that fails shows the "cannot save" message as an editor notification and changes nothing. A save the editor stopped because the file changed on disk is its own question and shows no message of Notoak's.
 
 ### Design
 
@@ -121,7 +127,7 @@ The layout, words and states are those in the tracker, which follows the Notepad
 | What | How |
 |---|---|
 | The format module against the shared sample notes | `tests/conformance.test.ts` now runs both `apps/claude-code/hooks/notes.ts` and `apps/vscode/src/format.ts` against the same fixtures and requires the same results |
-| The file operations | `apps/vscode/test/notes.test.ts`, run by Vitest in a temporary folder: two names asked for in the same millisecond differ; archive and restore keep the file's bytes; archiving onto an existing name keeps both files; cleanup removes a zero-length Notoak-named file older than a minute and leaves a fresh one, a differently named one and any file with text |
+| The file operations | `apps/vscode/test/notes.test.ts`, run by Vitest in a temporary folder: two names asked for in the same millisecond differ; archive and restore keep the file's bytes; archiving onto an existing name keeps both files; cleanup removes a zero-length Notoak-named file older than a minute and leaves a fresh one, a differently named one and any file with text; what typed text still needs to follow the write rule |
 | Types, lint and bundle | `npm run check` in `apps/vscode`: typecheck and build; the root `npm run check` adds format, lint and all Vitest tests |
 | By hand, in VS Code and in Cursor | Every acceptance criterion marked *(by hand)* below |
 

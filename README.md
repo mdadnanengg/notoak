@@ -61,7 +61,24 @@ It needs Claude Code 2.1.287 or later in the terminal, or extension 2.1.299 or l
 
 ### VS Code
 
-Not available yet; delivered by [#4](https://github.com/mdadnanengg/notoak/issues/4).
+Run it from a copy of this repository. In the repository's folder:
+
+```
+npm install
+npm run build --prefix apps/vscode
+code --extensionDevelopmentPath="$PWD/apps/vscode"
+```
+
+In a Command Prompt, write `%CD%` instead of `$PWD`. A window opens with Notoak's icon in the activity bar.
+
+- **New Note**, **Search Notes** and **Refresh** are in the title bar of the Notes list, and in the Command Palette as Notoak: New Note and so on.
+- A note saves itself about a second after you stop typing, and when its tab loses focus. Saving keeps one empty line under the title and one line ending at the end.
+- **Archive** is on each note, **Restore** on each archived note. Both close the note's tab.
+- The folder setting is called Notoak: Folder.
+
+There is no keyboard shortcut to begin with. To set one, open Preferences: Open Keyboard Shortcuts, search for Notoak: New Note and press the keys, for example Shift+Alt+N.
+
+It needs VS Code 1.86 or later, and always uses the notes on your own computer, also in a remote window.
 
 ## How your notes are stored
 
@@ -106,6 +123,8 @@ What is not promised: Claude Code can read any file it is allowed to read. If yo
 Known limits of version 1:
 
 - In VS Code a note's tab is labelled with its file name, a date and time, not its title. The list shows the title.
+- In VS Code a new note's first tab is not a plain file to the editor: _Reveal in File Explorer_ is missing on it until you open the note from the list.
+- In VS Code a file that already had a byte-order mark keeps it.
 - If you use only the Claude Code panel, each archived note leaves an empty file behind, until you run the VS Code extension on the folder or remove the files by hand.
 - The Claude Code pane shows in the terminal, in local sessions of the desktop app's Code tab, and in the VS Code chat panel. It does not show in remote sessions of the desktop app.
 
