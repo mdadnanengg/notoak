@@ -1,0 +1,12 @@
+{
+  "name": "notoak",
+  "description": "Notoak, a small local-first notes tool for Claude Code.",
+  "owner": { "name": "Mohammad Adnan" },
+  "plugins": [
+    {
+      "name": "notoak",
+      "source": "./apps/claude-code",
+      "description": "Notes beside your work, as plain text files you own."
+    }
+  ]
+}

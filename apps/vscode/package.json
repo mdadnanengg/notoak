@@ -1,8 +1,26 @@
 {
   "name": "notoak",
   "displayName": "Notoak",
+  "description": "Notes beside your work, as plain text files you own.",
   "version": "0.1.0",
+  "publisher": "mdadnanengg",
   "license": "MIT",
+  "icon": "icon.png",
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "notes",
+    "note taking",
+    "notepad",
+    "plain text",
+    "local"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mdadnanengg/notoak.git",
+    "directory": "apps/vscode"
+  },
   "engines": {
     "vscode": "^1.86.0"
   },
@@ -15,7 +33,9 @@
   ],
   "scripts": {
     "build": "node esbuild.mjs",
-    "check": "tsc && npm run build"
+    "check": "tsc && npm run build",
+    "vscode:prepublish": "npm run build",
+    "package": "vsce package --no-dependencies --baseImagesUrl https://github.com/mdadnanengg/notoak/raw/HEAD/apps/vscode"
   },
   "contributes": {
     "viewsContainers": {

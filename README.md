@@ -45,13 +45,23 @@ NOTOAK
 
 ### Claude Code
 
-Load the panel from a copy of this repository. In the terminal:
+This repository is a plugin source. In the terminal:
 
 ```
-claude --plugin-dir path/to/notoak/apps/claude-code
+claude plugin marketplace add mdadnanengg/notoak
+claude plugin install notoak@notoak
 ```
 
-For every session, set the environment variable `CLAUDE_CODE_PLUGIN_DIRS` to the full path of `apps/claude-code`.
+While the repository is private, git must be able to read it, for example after `gh auth login`. To install from a copy on your computer instead, give the path to the copy, starting with `./`:
+
+```
+claude plugin marketplace add ./path/to/notoak
+claude plugin install notoak@notoak
+```
+
+In the desktop app, open a session in the Code tab and type `/plugin marketplace add mdadnanengg/notoak`, then `/plugin install notoak@notoak` and choose where to install it.
+
+To try the panel for one session without installing it, run `claude --plugin-dir path/to/notoak/apps/claude-code`.
 
 Click **Notoak** in the line under the prompt to open or close the panel, or type `/note` to open it. Enter saves the note, Tab moves to the next field or note, and Escape hands the keyboard back. Each note has **Edit** and **Archive**. The folder setting is called Notoak in `/config`.
 
@@ -61,15 +71,24 @@ It needs Claude Code 2.1.287 or later in the terminal, or extension 2.1.299 or l
 
 ### VS Code
 
-Run it from a copy of this repository. In the repository's folder:
+Build the package from a copy of this repository and install it. In the repository's folder:
 
 ```
 npm install
+npm run package --prefix apps/vscode
+code --install-extension apps/vscode/notoak-0.1.0.vsix
+```
+
+Notoak's icon is then in the activity bar. Editors built on VS Code, such as Cursor, install the same file with Install from VSIX in the Extensions view.
+
+To try it without installing it, run it from the copy instead:
+
+```
 npm run build --prefix apps/vscode
 code --extensionDevelopmentPath="$PWD/apps/vscode"
 ```
 
-In a Command Prompt, write `%CD%` instead of `$PWD`. A window opens with Notoak's icon in the activity bar.
+In a Command Prompt, write `%CD%` instead of `$PWD`.
 
 - **New Note**, **Search Notes** and **Refresh** are in the title bar of the Notes list, and in the Command Palette as Notoak: New Note and so on.
 - A note saves itself about a second after you stop typing, and when its tab loses focus. Saving keeps one empty line under the title and one line ending at the end.

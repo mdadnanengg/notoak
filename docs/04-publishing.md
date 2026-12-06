@@ -42,7 +42,8 @@ Checked against the official documentation of both.
 ### The VS Code extension
 
 - `apps/vscode/package.json` is complete for both stores: publisher, display name `Notoak`, a description of at most 100 characters, categories, keywords, repository, icon, licence, and the lowest supported editor version from question 9.
-- The package is built with the standard packaging tool and holds only what runs: the bundled script, the activity-bar icon, the store icon, the listing README, the changelog and the licence.
+- The package is built with the standard packaging tool, `@vscode/vsce`, a pinned development dependency: `npm run package --prefix apps/vscode` writes `apps/vscode/notoak-0.1.0.vsix`, which is never committed. It holds only what runs: the bundled script, the activity-bar icon, the store icon, the listing README, the changelog and the licence. The two screenshots are in `apps/vscode/images/` and are left out of it.
+- The publisher is `mdadnanengg`, the owner's GitHub name. It is **not final** until the owner has created the Marketplace publisher and the Open VSX namespace with that exact ID, in #6.
 - The packaged file is installed by hand in VS Code and in Cursor.
 - **Accounts:** the owner creates the Marketplace publisher and claims the Open VSX namespace. Any credential is entered by the owner when publishing and never appears in a file, a workflow or a commit.
 
@@ -53,7 +54,7 @@ The stores show this file, not the repository's README. It stands on its own and
 ### Design
 
 - **Store icon:** `apps/vscode/icon.png`, 128 pixels, the same mark as the activity-bar icon from #4, in colour on a plain background, with no text.
-- **Screenshots:** two, of the real side bar with made-up notes: a dark theme showing the icon in the activity bar, both lists and a note open in a tab; and a light theme with Search Notes open.
+- **Screenshots:** two, of the real side bar with made-up notes: a dark theme showing the icon in the activity bar, both lists and a note open in a tab; and a light theme with Search Notes open. The listing README shows both by relative path; the `package` script tells the packaging tool the repository's address for images (`--baseImagesUrl`), so the package carries `https` addresses, which load only once the repository is public.
 - **Listing words** follow "Words on screen" in the tracker for anything that names a control.
 
 ## Testing
