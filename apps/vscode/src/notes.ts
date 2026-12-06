@@ -9,7 +9,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, relative, sep } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 
 import {
   isNote,
@@ -84,13 +84,12 @@ export function isInFolder(folder: string, path: string): boolean {
 // Writes what a new note's tab saves. A file is made only for a note, so an empty note is never
 // created; a file that is there already is written as any other.
 export async function writeNewNote(
-  folder: string,
   path: string,
   content: Uint8Array,
 ): Promise<void> {
   const isEmpty = !isNote(parse(Buffer.from(content).toString("utf8")));
   if (isEmpty && !(await isThere(path))) return;
-  await mkdir(folder, { recursive: true });
+  await mkdir(dirname(path), { recursive: true });
   await writeFile(path, content);
 }
 

@@ -88,7 +88,7 @@ Because the order of a list depends on each file's modified time, `expected.json
 Sections, in this order:
 
 1. **Title and one line:** `# Notoak`, then one sentence: notes beside your work, as plain text files you own.
-2. **What it looks like:** the two layout sketches from the tracker. Screenshots replace them in #5.
+2. **What it looks like:** the two layout sketches from the tracker. They stay: #5 put screenshots only in the store listing, `apps/vscode/README.md`.
 3. **Install:** two headings, *Claude Code* and *VS Code*, each saying which issue delivers it, until that part fills it in. The Claude Code heading states the minimum version and that it is not available in ordinary Claude chat.
 4. **How your notes are stored:** the contract in plain words with one example note, where the folder is, and how archiving works: Notoak never deletes a note, and a note is removed for good only by deleting its file. Links to the contract document.
 5. **Privacy:** the "Privacy and security" section of the tracker in plain words, including what is not promised and the note on run time versus installing.
