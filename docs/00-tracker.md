@@ -335,6 +335,7 @@ No notes; notes present; nothing archived; search with results; search with none
 - In VS Code a note's tab is labelled with its file name, a date and time, not its title. The list shows the title.
 - In VS Code a new note's first tab is not a plain file to the editor: *Reveal in File Explorer* is missing on it until the note is opened from the list.
 - In VS Code a file that already had a byte-order mark keeps it.
+- VS Code turns the extension off in Restricted Mode, in a window whose folder is not trusted, because its manifest does not declare support for it.
 - A person who uses only the Claude Code panel is left with an empty file for each archived note, until the VS Code extension is run on the folder or the files are removed by hand.
 - The Claude Code pane shows in the terminal, in local sessions of the desktop app's Code tab, and in the VS Code chat panel. It does not show in remote sessions of the desktop app.
 
