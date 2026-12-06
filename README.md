@@ -116,6 +116,13 @@ Archiving a note moves it to the `archive` folder inside the notes folder. You c
 
 The exact rules are in the [storage contract](packages/note-format/README.md).
 
+What Notoak cannot promise:
+
+- Text typed in the last second before a crash or power cut.
+- A save by the Claude Code panel that is cut off half-way. Claude Code does not say that its file write is all-or-nothing.
+- A disk that fails, or a file changed or deleted by you, another program or a cloud-drive client.
+- Unsaved text in VS Code if you have turned off the editor's backup of unsaved files.
+
 ## Privacy
 
 - Your notes are files in a local folder. Notoak never uploads them, has no account and collects nothing.
@@ -144,6 +151,7 @@ Known limits of version 1:
 - In VS Code a note's tab is labelled with its file name, a date and time, not its title. The list shows the title.
 - In VS Code a new note's first tab is not a plain file to the editor: _Reveal in File Explorer_ is missing on it until you open the note from the list.
 - In VS Code a file that already had a byte-order mark keeps it.
+- VS Code turns Notoak off in Restricted Mode, in a window whose folder you have not marked as trusted.
 - If you use only the Claude Code panel, each archived note leaves an empty file behind, until you run the VS Code extension on the folder or remove the files by hand.
 - The Claude Code pane shows in the terminal, in local sessions of the desktop app's Code tab, and in the VS Code chat panel. It does not show in remote sessions of the desktop app.
 
