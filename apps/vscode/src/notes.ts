@@ -6,9 +6,10 @@ import {
   rename,
   stat,
   unlink,
+  writeFile,
 } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 
 import {
   isNote,
@@ -72,6 +73,25 @@ export async function newNotePath(folder: string): Promise<string> {
   const name = newName(Date.now(), inUse);
   handedOut.add(name);
   return join(folder, name);
+}
+
+// Whether `path` is a file directly inside the notes folder.
+export function isInFolder(folder: string, path: string): boolean {
+  const inside = relative(folder, path);
+  return inside !== "" && inside !== ".." && !inside.includes(sep);
+}
+
+// Writes what a new note's tab saves. A file is made only for a note, so an empty note is never
+// created; a file that is there already is written as any other.
+export async function writeNewNote(
+  folder: string,
+  path: string,
+  content: Uint8Array,
+): Promise<void> {
+  const isEmpty = !isNote(parse(Buffer.from(content).toString("utf8")));
+  if (isEmpty && !(await isThere(path))) return;
+  await mkdir(folder, { recursive: true });
+  await writeFile(path, content);
 }
 
 export function archiveNote(folder: string, id: string): Promise<void> {
