@@ -156,6 +156,7 @@ notoak/
 │       ├── README.md                   #5   the store listing
 │       ├── CHANGELOG.md                #5
 │       ├── icon.png                    #5   the store icon
+│       ├── images/                     #5   the two listing screenshots; left out of the package
 │       ├── media/notoak.svg                 the activity-bar icon, one colour
 │       ├── src/
 │       │   ├── extension.ts                 start-up: registers the views, commands and setting

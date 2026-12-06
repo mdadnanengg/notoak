@@ -2,3 +2,4 @@ src/
 test/
 esbuild.mjs
 tsconfig.json
+images/
