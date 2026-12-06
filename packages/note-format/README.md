@@ -16,7 +16,7 @@ Notoak/                      the notes folder
 ## Files
 
 - A note is one file directly inside the notes folder with the extension `.txt`. An archived note is one such file directly inside `archive`. Every other sub-folder and file is ignored. A file larger than 1 MB is ignored.
-- Encoding is UTF-8. A byte-order mark at the start is dropped when reading and never written.
+- Encoding is UTF-8. A byte-order mark at the start is ignored when reading and never added to a file. A file that already has one keeps it when it is saved in VS Code, and loses it when the Claude Code panel writes it.
 - A new note's name is its creation time in local time, to the millisecond: `YYYYMMDD-HHMMSS-mmm.txt`. If that name exists, add one millisecond until it is free. The name never changes afterwards, including when the note is archived or restored.
 - Any `.txt` file put in the folder by another program is a note, whatever its name.
 
