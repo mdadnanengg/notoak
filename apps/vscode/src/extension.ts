@@ -90,7 +90,7 @@ export function activate(context: ExtensionContext): void {
   context.subscriptions.push(
     notes.view,
     archived.view,
-    registerNewNotes(),
+    registerNewNotes(folder),
     startAutosave(folder),
     new Disposable(() => watchers.dispose()),
     // Some folders raise no file-change events.

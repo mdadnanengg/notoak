@@ -1,5 +1,5 @@
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
-import { basename, dirname } from "node:path";
+import { readFile, stat } from "node:fs/promises";
+import { basename } from "node:path";
 import {
   Disposable,
   EventEmitter,
@@ -15,6 +15,7 @@ import {
 import type { FileChangeEvent, FileSystemProvider, Tab } from "vscode";
 
 import { timeOf } from "./format";
+import { isInFolder, writeNewNote } from "./notes";
 
 // The tab of a new note has an address of this kind. The editor reads and writes it through the
 // functions below, so the note needs no file until it is saved.
@@ -23,12 +24,14 @@ export const NEW = "notoak";
 const EMPTY = Buffer.from("\n\n\n");
 
 const changed = new EventEmitter<FileChangeEvent[]>();
+let folder = () => "";
 
 const files: FileSystemProvider = {
   onDidChangeFile: changed.event,
   watch: () => new Disposable(() => undefined),
 
   async stat({ fsPath }) {
+    refuseOutside(fsPath);
     try {
       const file = await stat(fsPath);
       return {
@@ -44,6 +47,7 @@ const files: FileSystemProvider = {
   },
 
   async readFile({ fsPath }) {
+    refuseOutside(fsPath);
     try {
       return await readFile(fsPath);
     } catch (error) {
@@ -53,9 +57,9 @@ const files: FileSystemProvider = {
   },
 
   async writeFile({ fsPath }, content) {
+    refuseOutside(fsPath);
     try {
-      await mkdir(dirname(fsPath), { recursive: true });
-      await writeFile(fsPath, content);
+      await writeNewNote(folder(), fsPath, content);
     } catch (error) {
       throw asEditorError(error);
     }
@@ -67,7 +71,8 @@ const files: FileSystemProvider = {
   rename: refuse,
 };
 
-export function registerNewNotes(): Disposable {
+export function registerNewNotes(notesFolder: () => string): Disposable {
+  folder = notesFolder;
   return workspace.registerFileSystemProvider(NEW, files);
 }
 
@@ -117,6 +122,11 @@ function asEditorError(error: unknown): unknown {
 
 function codeOf(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException).code;
+}
+
+// Nothing in Notoak opens such an address elsewhere, and nothing else may use it to reach a file.
+function refuseOutside(path: string): void {
+  if (!isInFolder(folder(), path)) refuse();
 }
 
 function refuse(): never {

@@ -8,12 +8,14 @@ import { missing } from "../src/format";
 import {
   archiveNote,
   folderFor,
+  isInFolder,
   listArchived,
   listNotes,
   newNotePath,
   removeEmptyNotes,
   restoreNote,
   searchNotes,
+  writeNewNote,
 } from "../src/notes";
 
 const NAME = "20260101-090000-000.txt";
@@ -185,5 +187,34 @@ test.each([
   expect(missing(typed, line)).toEqual({
     needsEmptyLine: empty,
     lineCount: whole.split("\n").length,
+  });
+});
+
+describe("a new note's tab", () => {
+  test("makes no file for text that is not a note", async () => {
+    for (const text of ["\n\n\n", "   \n\n\n", ""]) {
+      await writeNewNote(folder, join(folder, NAME), Buffer.from(text));
+    }
+    expect(await readdir(folder)).toEqual([]);
+  });
+
+  test("makes the file of a note, also in a folder not made yet", async () => {
+    const inner = join(folder, "notes");
+    await writeNewNote(inner, join(inner, NAME), Buffer.from("A\n\n\n"));
+    expect(await readFile(join(inner, NAME), "utf8")).toBe("A\n\n\n");
+  });
+
+  test("still writes a file that exists, also when emptied", async () => {
+    await put(NAME, "A\n\n\n");
+    await writeNewNote(folder, join(folder, NAME), Buffer.from("\n\n\n"));
+    expect(await readFile(join(folder, NAME), "utf8")).toBe("\n\n\n");
+  });
+
+  test("reaches only files directly inside the notes folder", () => {
+    expect(isInFolder(folder, join(folder, NAME))).toBe(true);
+    expect(isInFolder(folder, join(folder, "archive", NAME))).toBe(false);
+    expect(isInFolder(folder, join(folder, "..", NAME))).toBe(false);
+    expect(isInFolder(folder, folder)).toBe(false);
+    expect(isInFolder(folder, join(tmpdir(), NAME))).toBe(false);
   });
 });
