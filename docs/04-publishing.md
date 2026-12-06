@@ -49,7 +49,7 @@ Checked against the official documentation of both.
 
 ### `apps/vscode/README.md`, the store listing
 
-The stores show this file, not the repository's README. It stands on its own and stays short: one line on what Notoak is; one screenshot; how notes are stored; the privacy statement in two sentences, including that Notoak itself makes no network request while running; what it does not do; a link to the repository.
+The stores show this file, not the repository's README. It stands on its own and stays short: one line on what Notoak is; the two screenshots described under Design; how notes are stored; the privacy statement in two sentences, including that Notoak itself makes no network request while running; what it does not do; a link to the repository.
 
 ### Design
 

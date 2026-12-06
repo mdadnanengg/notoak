@@ -193,20 +193,20 @@ test.each([
 describe("a new note's tab", () => {
   test("makes no file for text that is not a note", async () => {
     for (const text of ["\n\n\n", "   \n\n\n", ""]) {
-      await writeNewNote(folder, join(folder, NAME), Buffer.from(text));
+      await writeNewNote(join(folder, NAME), Buffer.from(text));
     }
     expect(await readdir(folder)).toEqual([]);
   });
 
-  test("makes the file of a note, also in a folder not made yet", async () => {
-    const inner = join(folder, "notes");
-    await writeNewNote(inner, join(inner, NAME), Buffer.from("A\n\n\n"));
+  test("makes the file of a note in the folder it was begun in, made if needed", async () => {
+    const inner = join(folder, "folder before the setting changed");
+    await writeNewNote(join(inner, NAME), Buffer.from("A\n\n\n"));
     expect(await readFile(join(inner, NAME), "utf8")).toBe("A\n\n\n");
   });
 
   test("still writes a file that exists, also when emptied", async () => {
     await put(NAME, "A\n\n\n");
-    await writeNewNote(folder, join(folder, NAME), Buffer.from("\n\n\n"));
+    await writeNewNote(join(folder, NAME), Buffer.from("\n\n\n"));
     expect(await readFile(join(folder, NAME), "utf8")).toBe("\n\n\n");
   });
 

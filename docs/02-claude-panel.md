@@ -108,7 +108,7 @@ The layout, words and states are those in the tracker. The pane uses the host's 
 | The pane's behaviour | `apps/claude-code/tests/notoak.test.ts`, run by `claude plugin test`, with the file calls stubbed: save, empty save refused, edit, conflict, each step of archive failing in turn, unsaved text kept, the pane not placed |
 | The manifest and the module's calls | `claude plugin validate apps/claude-code --strict` |
 | By hand, in Claude Code | Every acceptance criterion marked *(by hand)* below, in the terminal and in the desktop app |
-| Every pull request | `.github/workflows/check.yml` runs `npm run check`: format, lint, typecheck and the Vitest tests. The typecheck covers the format module and the conformance test; the types the rest of the mod needs are written by Claude Code and are not in the repository |
+| Every pull request | `.github/workflows/check.yml` runs `npm run check`: format, lint, typecheck and the Vitest tests. The typecheck covers the format module and the conformance test; the types the rest of the mod needs are written by Claude Code and are not in the repository. It then runs `claude plugin test apps/claude-code` with Claude Code 2.1.330 from npm, which needs no account |
 
 ## Acceptance criteria
 

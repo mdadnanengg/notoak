@@ -176,7 +176,7 @@ notoak/
 │   └── conformance.test.ts             #3   runs both format modules against the fixtures (#4 adds the second)
 ├── docs/                                    these six documents
 ├── .claude-plugin/marketplace.json     #5   lets the repository be added as a plugin source
-├── .github/workflows/check.yml         #3   format, lint, typecheck and tests on every pull request
+├── .github/workflows/check.yml         #3   format, lint, typecheck, tests and the pane's tests on every pull request
 ├── eslint.config.mjs                   #3
 ├── package.json                        #2   development tools and scripts only
 ├── .gitattributes                      #2   keeps the sample notes byte-for-byte as written

@@ -59,7 +59,7 @@ const files: FileSystemProvider = {
   async writeFile({ fsPath }, content) {
     refuseOutside(fsPath);
     try {
-      await writeNewNote(folder(), fsPath, content);
+      await writeNewNote(fsPath, content);
     } catch (error) {
       throw asEditorError(error);
     }
@@ -124,9 +124,12 @@ function codeOf(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException).code;
 }
 
-// Nothing in Notoak opens such an address elsewhere, and nothing else may use it to reach a file.
+// Notoak opens such an address only in the notes folder. A note begun before the folder setting
+// changed stays reachable while its tab is open, so its text can still be saved where it was begun.
 function refuseOutside(path: string): void {
-  if (!isInFolder(folder(), path)) refuse();
+  if (isInFolder(folder(), path)) return;
+  const isBegun = timeOf(basename(path)) !== undefined;
+  if (!isBegun || !tabsOf(path).some(isNewTab)) refuse();
 }
 
 function refuse(): never {
