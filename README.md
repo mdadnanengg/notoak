@@ -155,6 +155,10 @@ Known limits of version 1:
 - If you use only the Claude Code panel, each archived note leaves an empty file behind, until you run the VS Code extension on the folder or remove the files by hand.
 - The Claude Code pane shows in the terminal, in local sessions of the desktop app's Code tab, and in the VS Code chat panel. It does not show in remote sessions of the desktop app.
 
+## What the first days of use taught
+
+Before release, Notoak was used for real notes on four days, 6 to 9 December 2026, with the Claude Code panel and VS Code on one folder. Nothing awkward came up and nothing needed a fix.
+
 ## Licence
 
 [MIT](LICENSE)
