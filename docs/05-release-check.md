@@ -48,11 +48,11 @@ Decisions in the tracker that apply: Protecting notes, Removing a note, Restorin
 
 ### 5. Publishing, by the owner
 
-Only after sections 1 to 4 pass, and only if the owner decides to. In this order, because each step depends on the one before:
+Only after sections 1 to 4 pass, and only if the owner decides to. The route is in "Publishing route" of `docs/04-publishing.md`. In this order, because each step depends on the one before:
 
 1. Make the repository public.
-2. Publish the extension to the VS Code Marketplace.
-3. Publish the same version to Open VSX.
+2. Publish the extension to the VS Code Marketplace: the owner starts the `publish` workflow by hand from the Actions tab, on `main`, after creating the trusted-publishing policy.
+3. Publish the same version to Open VSX: the owner downloads the workflow's `.vsix` artifact and runs `npx ovsx publish <file>.vsix -p <token>`, typing the token.
 4. Check both listings: name, icon, description and images all show.
 5. Confirm the mod installs from the now-public plugin source.
 

@@ -1,0 +1,30 @@
+name: publish
+
+# Started by hand from the Actions tab. Publishes the version in apps/vscode/package.json
+# to the VS Code Marketplace. There is no secret: the Marketplace trusts this repository and
+# this file through a policy on its publisher page (docs/04-publishing.md).
+on: workflow_dispatch
+
+jobs:
+  publish:
+    # Only the main branch is published, not a branch picked in the run dialog.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npm run check
+      - run: npm run package --prefix apps/vscode
+      # The same file goes to Open VSX by hand, so it is kept as a workflow artifact.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notoak-vsix
+          path: apps/vscode/notoak-*.vsix
+          if-no-files-found: error
+      - run: npx vsce publish --oidc --packagePath apps/vscode/notoak-*.vsix
