@@ -47,6 +47,14 @@ Checked against the official documentation of both.
 - The packaged file is installed by hand in VS Code and in Cursor.
 - **Accounts:** the owner creates the Marketplace publisher and claims the Open VSX namespace. Any credential is entered by the owner when publishing and never appears in a file, a workflow or a commit.
 
+### Publishing route (decided in [#21](https://github.com/mdadnanengg/notoak/issues/21), after this part)
+
+Nothing in this part publishes. When the owner decides to, the route is:
+
+- **VS Code Marketplace, by a workflow the owner starts by hand.** `.github/workflows/publish.yml` runs only on `workflow_dispatch`, and only from `main`. Its one job has read-only contents and `id-token: write`, runs `npm run check`, builds the package with the `package` script, keeps the `.vsix` as a workflow artifact and publishes that file with `vsce publish --oidc --packagePath`. It holds no secret: the Marketplace's own trusted-publishing policy decides which repository and file may publish, so there is no stored token to leak or expire. Checked on 2026-12-09 against the [Marketplace's publishing documentation](https://code.visualstudio.com/api/working-with-extensions/publishing-extension) and the pinned `@vscode/vsce` 4.1.1, which has the `--oidc` option and supports GitHub Actions only.
+- **The policy, created by the owner** on the publisher's manage page under Trusted Publishing: repository owner `mdadnanengg`, repository `notoak`, workflow `publish.yml`, no environment. For a private repository the workflow must run within 48 hours of creating the policy; the first successful run activates it.
+- **Open VSX, by the owner's hand.** The owner downloads the workflow's `.vsix` artifact and runs `npx ovsx publish <file>.vsix -p <token>`, typing the token. The token is never stored, not in a repository secret either, so Open VSX gets the same file the Marketplace got.
+
 ### `apps/vscode/README.md`, the store listing
 
 The stores show this file, not the repository's README. It stands on its own and stays short: one line on what Notoak is; the two screenshots described under Design; how notes are stored; the privacy statement in two sentences, including that Notoak itself makes no network request while running; what it does not do; a link to the repository.
@@ -83,6 +91,6 @@ The stores show this file, not the repository's README. It stands on its own and
 
 ## Out of scope
 
-- Publishing to either store, and making the repository public (#6).
-- Publishing from a workflow.
+- Publishing to either store, and making the repository public (#6, #21).
+- Running the publishing workflow, or storing any token as a repository secret. Open VSX is never published from a workflow.
 - Telemetry or usage counting of any kind.

@@ -52,7 +52,7 @@ claude plugin marketplace add mdadnanengg/notoak
 claude plugin install notoak@notoak
 ```
 
-While the repository is private, git must be able to read it, for example after `gh auth login`. To install from a copy on your computer instead, give the path to the copy, starting with `./`:
+To install from a copy on your computer instead, give the path to the copy, starting with `./`:
 
 ```
 claude plugin marketplace add ./path/to/notoak
@@ -71,7 +71,15 @@ It needs Claude Code 2.1.287 or later in the terminal, or extension 2.1.299 or l
 
 ### VS Code
 
-Build the package from a copy of this repository and install it. In the repository's folder:
+Install it from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=mdadnanengg.notoak), or search for Notoak in the Extensions view. From the terminal:
+
+```
+code --install-extension mdadnanengg.notoak
+```
+
+Editors that use Open VSX instead, such as VSCodium and Cursor, find it as [Notoak on Open VSX](https://open-vsx.org/extension/mdadnanengg/notoak): search for Notoak in their Extensions view.
+
+To build it yourself, make the package from a copy of this repository and install it. In the repository's folder:
 
 ```
 npm install
@@ -79,7 +87,7 @@ npm run package --prefix apps/vscode
 code --install-extension apps/vscode/notoak-0.1.0.vsix
 ```
 
-Notoak's icon is then in the activity bar. Editors built on VS Code, such as Cursor, install the same file with Install from VSIX in the Extensions view.
+Notoak's icon is then in the activity bar, however you installed it. Editors built on VS Code, such as Cursor, install the built file with Install from VSIX in the Extensions view.
 
 To try it without installing it, run it from the copy instead:
 
