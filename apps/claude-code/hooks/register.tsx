@@ -6,6 +6,7 @@ import {
   build,
   isNote,
   isNoteFile,
+  kindOf,
   newName,
   parse,
   sameNote,
@@ -16,6 +17,7 @@ import {
 } from "./notes";
 import type { Note, NoteFile } from "./notes";
 
+// A note's `name` is its path in the notes folder, with `/` between folders.
 type Loaded = Note & { name: string };
 type Listed = NoteFile & { size: number };
 // What is in the two fields and, for an edit, the note it was loaded from.
@@ -233,6 +235,11 @@ export const register: Register = (on, options) => {
                 </Box>
               )}
               <Box flexDirection="column" paddingLeft={inset}>
+                {folderOf(note.name) !== "" && (
+                  <Text dimColor wrap="truncate-end">
+                    {oneRow(folderOf(note.name), width + 1)}
+                  </Text>
+                )}
                 {preview(note).map((line) => (
                   <Text dimColor wrap="truncate-end">
                     {oneRow(line, width + 1) || " "}
@@ -300,21 +307,32 @@ function load($: EngineInterface): Promise<void> {
   return loading;
 }
 
+// Walks the notes folder and every note folder under it. A folder that cannot be listed is skipped.
 async function loadNow($: EngineInterface): Promise<void> {
-  const from = await folder($);
+  const top = await folder($);
   const known = new Map(listed?.map((note) => [note.name, note]));
   const now: Listed[] = [];
-  for (const entry of await $.fs.list(from).catch(() => [])) {
-    const { name, size, mtimeMs: modified } = entry;
-    if (entry.kind !== "file" || !isNoteFile(name, size)) continue;
-    const old = known.get(name);
-    if (old?.size === size && old.modified === modified) {
-      now.push(old);
-      continue;
+  // Grows while it is walked: each note folder found is listed in turn.
+  const folders = [""];
+  for (const at of folders) {
+    const from = at === "" ? top : join(top, at);
+    for (const entry of await $.fs.list(from).catch(() => [])) {
+      const { size, mtimeMs: modified } = entry;
+      const name = at === "" ? entry.name : `${at}/${entry.name}`;
+      // A folder is a note folder when a note may be in it: never `archive` or a dot folder.
+      if (entry.kind === "dir" && kindOf(`${name}/.txt`) === "note") {
+        folders.push(name);
+      }
+      if (entry.kind !== "file" || !isNoteFile(name, size)) continue;
+      const old = known.get(name);
+      if (old?.size === size && old.modified === modified) {
+        now.push(old);
+        continue;
+      }
+      const fileText = await readIfThere($, join(top, name));
+      if (fileText === undefined) continue;
+      now.push({ ...parse(fileText), name, size, modified });
     }
-    const fileText = await readIfThere($, join(from, name));
-    if (fileText === undefined) continue;
-    now.push({ ...parse(fileText), name, size, modified });
   }
   listed = sort(now);
   await update($, view, (v) => ({ ...v, loads: v.loads + 1 }));
@@ -448,9 +466,11 @@ async function archiveFile($: EngineInterface, name: string): Promise<void> {
   if (!isNote(note)) throw new Error("nothing to archive");
   if (isLossy(note)) throw new Error("not UTF-8");
 
-  const archive = await pathOf($, "archive");
-  const time = timeOf(name) ?? Date.now();
-  const copy = join(archive, await freeName($, archive, name, time));
+  // The same path inside `archive`: the mod's write makes the folders it needs.
+  const file = name.slice(name.lastIndexOf("/") + 1);
+  const archive = await pathOf($, `archive/${name}`.slice(0, -file.length - 1));
+  const time = timeOf(file) ?? Date.now();
+  const copy = join(archive, await freeName($, archive, file, time));
   await $.fs.write(copy, build(note, before));
   if (!sameNote(parse(await $.fs.read(copy)), note)) {
     throw new Error("the archived copy differs");
@@ -572,8 +592,14 @@ function textKey(fill: number): string {
   return `Text ${fill}`;
 }
 
-function join(folder: string, name: string): string {
-  return `${folder}${folder.includes("\\") ? "\\" : "/"}${name}`;
+function join(folder: string, path: string): string {
+  const separator = folder.includes("\\") ? "\\" : "/";
+  return `${folder}${separator}${path.replaceAll("/", separator)}`;
+}
+
+// The folder path of a note, or "" for a note in the top folder.
+function folderOf(name: string): string {
+  return name.slice(0, Math.max(name.lastIndexOf("/"), 0));
 }
 
 function readIfThere(
@@ -583,6 +609,7 @@ function readIfThere(
   return $.fs.read(path).catch(() => undefined);
 }
 
+// A free name in `folder`: a date name moves on one millisecond, any other gets ` 2`, ` 3` and so on.
 async function freeName(
   $: EngineInterface,
   folder: string,
@@ -591,9 +618,14 @@ async function freeName(
 ): Promise<string> {
   const inUse = new Set<string>();
   let free = name;
+  // ponytail: asks the file system, so a name taken in another case counts only where the file
+  // system ignores case (Windows, macOS); listing the folder would cover Linux too.
   while (await $.fs.exists(join(folder, free))) {
     inUse.add(free);
-    free = newName(time, inUse);
+    free =
+      timeOf(name) === undefined
+        ? name.replace(/\.txt$/, ` ${inUse.size + 1}.txt`)
+        : newName(time, inUse);
   }
   return free;
 }
