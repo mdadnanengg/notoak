@@ -40,7 +40,14 @@ type Disk = {
 
 // On Windows the engine hands a path on with a drive and backslashes.
 function local(path: string): string {
-  return path.replace(/^[A-Z]:/, "").replaceAll("\\", "/");
+  return fromDrive(path)
+    .replace(/^[A-Z]:/, "")
+    .replaceAll("\\", "/");
+}
+
+// Elsewhere the engine takes a Windows path as relative and puts its own folder in front.
+function fromDrive(path: string): string {
+  return path.slice(Math.max(path.search(/[A-Z]:\\/), 0));
 }
 
 function parent(path: string): string {
@@ -1170,7 +1177,7 @@ test("on Windows a note in a sub-folder is read and archived with backslashes", 
   const disk = engine(on, IN_FOLDERS, { USERPROFILE: "C:\\home\\me" });
   const ui = await open($, "terminal", "C:\\");
   await ui.press({ key: "work/App names.txt Archive" });
-  expect(disk.rawWrites).toEqual([
+  expect(disk.rawWrites.map(fromDrive)).toEqual([
     "C:\\home\\me\\Notoak\\archive\\work\\App names.txt",
     "C:\\home\\me\\Notoak\\work\\App names.txt",
   ]);
