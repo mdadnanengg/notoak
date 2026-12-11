@@ -10,6 +10,17 @@ export function isNoteFile(name: string, size: number): boolean {
   return name.endsWith(".txt") && size <= MAX_BYTES;
 }
 
+// Whether a path relative to the notes folder, with either separator, is a note, an archived note
+// or neither (undefined). An archived note sits in `archive` at the path it had as a note.
+export function kindOf(path: string): "note" | "archived" | undefined {
+  const parts = path.split(/[\\/]/);
+  const folders = parts.slice(0, -1).map((folder) => folder.toLowerCase());
+  if (!parts.at(-1)?.endsWith(".txt")) return undefined;
+  if (folders.some((folder) => folder.startsWith("."))) return undefined;
+  if (folders[0] !== "archive") return "note";
+  return folders[1] === "archive" ? undefined : "archived";
+}
+
 export function parse(fileText: string): Note {
   const hasMark = fileText.charCodeAt(0) === 0xfeff;
   const lines = toLf(hasMark ? fileText.slice(1) : fileText).split("\n");

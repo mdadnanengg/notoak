@@ -1,0 +1,105 @@
+# Notoak 0.2 part 5: sync engine on the installed git, tested against real git
+
+**Issue:** [#28](https://github.com/mdadnanengg/notoak/issues/28) · **Priority:** high · **Blocked by:** #24 · **Tracker:** [#23](https://github.com/mdadnanengg/notoak/issues/23) · **Wave 2:** starts when #24 is merged. Runs beside #25 and #26.
+
+## Summary
+
+The part of sync that has no screen: plain functions that take a notes folder and bring it and its repository to the same state, using the `git` already on the computer. It is built and tested on its own, with real git in temporary folders, before any button exists. A notes tool that loses a paragraph once is not trusted again, so this part is mostly tests.
+
+## Current behavior
+
+There is no sync. The README lists "Sync between computers by Notoak itself" under what Notoak does not do (`README.md:152`), and nothing in `apps/vscode/src` starts a process.
+
+## Expected behavior
+
+**One run.** Given a notes folder that was set up for sync, a run:
+
+1. Checks the folder first (see "Pauses"). A failed check ends the run with nothing changed.
+2. Records this computer's changed note files as one commit, if there are any.
+3. Fetches the repository.
+4. Brings the two sides together by the table below.
+5. Pushes. If the push is refused because another computer pushed in between, it goes back to step 3, at most three times.
+6. Returns a result: the state, the notes that now have two versions, and for a pause the reason.
+
+| Case | Result |
+|---|---|
+| Nothing changed anywhere | No commit; state synced |
+| Changed here only | Committed and pushed |
+| Changed there only | The files here are updated |
+| Different notes changed on both sides | Both changes kept |
+| One note changed on both sides, different lines | Joined by git |
+| One note changed on both sides, the same lines | This computer's version stays in place. The other is saved beside it under the contract's second-version name. Both are pushed |
+| A note removed on one side and edited on the other | The edited note is kept |
+| The same new file name on both sides, different text | Both kept; the arriving one gets the second-version name |
+| A note renamed or moved on one side and edited on the other | The edit lands on the renamed file when git can follow it; otherwise both files are kept |
+| The host cannot be reached | State offline; this computer's commits wait for the next run |
+| A file that is not a note, on either side | Never staged, never changed, never removed |
+
+A second version is made only for a real clash. No conflict marker is ever written into a file, also not for a moment: the clash is found without touching the files (for example with `git merge-tree --write-tree`), and only finished files are written.
+
+**Pauses.** A pause changes nothing and returns a reason. Anything the engine does not recognise is a pause too.
+
+| Reason | When |
+|---|---|
+| No git, or older than 2.38 | Checked before anything else |
+| Sign-in needed | Git cannot sign in to the host |
+| Repository is public | The visibility given by the caller says public |
+| Many notes removed | Applying the other side would remove more than 20 notes, or more than half of them. The caller may run again with "apply" |
+| Not Notoak's state | Another branch is checked out, the head is detached, or a merge, rebase or cherry-pick is in progress |
+| History rewritten | The repository's branch no longer contains what this computer last fetched |
+| Repository missing | The address no longer answers as a repository |
+| Other | Any git error not listed, with git's own message |
+
+**Running git**
+
+- Git is started with Node's `execFile` and a list of arguments, never through a shell.
+- A repository address is accepted only as `https://`, `ssh://` or `user@host:path`. It is never placed where git could read it as an option, and transports that run a command are refused.
+- Every call turns off, for that call only: line-ending conversion, hooks, commit signing and quoted paths. Terminal prompts are off and ssh runs in batch mode, so a missing sign-in fails instead of waiting. Each call has a time limit of 120 seconds.
+- The person's global git settings are never changed. If git has no name and e-mail, the engine sets them for this repository only, from the device name.
+- No password, token or address with a password in it is logged or returned in a message.
+
+**One run at a time.** A lock file inside `.git` keeps two VS Code windows on the same folder from running together. A lock older than two minutes whose owner is gone is taken over.
+
+**Setup functions**, used by #29: turn a folder into a repository; attach an address; first run against an empty repository (push) and against one that already holds notes (both sets of notes are kept; the same path on both sides with different text gives a second version). A repository that holds any file that is not a note file is refused, apart from `.gitignore`, `.gitattributes`, and a `README` or `LICENSE` file at the top. A notes folder that sits inside another repository is refused.
+
+## Scope
+
+- New folder `apps/vscode/src/sync/`: running git, one run, the pause checks, the lock, the second-version name, the setup functions. Plain functions in a few files.
+- Nothing in this folder imports `vscode`. One lint rule in `eslint.config.mjs` enforces it.
+- New tests in `apps/vscode/test/sync/`.
+- `.github/workflows/check.yml` only if the runner needs a step to make git available to the tests.
+- No change to `extension.ts`, the manifest or any list. No command, no status bar, no timer.
+- The part's document in `docs/`.
+
+## Testing
+
+Real git, no fake:
+
+- A helper makes one bare repository as the host and two or more notes folders as computers, all in a temporary folder, and removes them afterwards.
+- One test per row of both tables above.
+- A run that is stopped between its steps (after the commit, after the fetch, before the push) is followed by a normal run that ends in the same state as an unbroken one.
+- A random test: a fixed seed, a few hundred small edits, moves and removals spread over two folders with runs in between. At the end both folders hold the same files, and every line that was typed and not removed by its own author is in some file.
+- The second-version name, the address check and the mapping from git's error text to a pause reason are tested without git.
+- A test proves that a file that is not a note is still there, unchanged and unstaged, after a run.
+- Run with at most two workers and one test run at a time; the random test has a time limit.
+
+## Acceptance criteria
+
+- [ ] Every row of the case table and of the pause table has a passing test against real git.
+- [ ] After any test, no note file contains a conflict marker that was not typed into it.
+- [ ] The random test ends with both folders equal and no line lost, for its fixed seed.
+- [ ] A run stopped at any step loses nothing, and the next run finishes the work.
+- [ ] A pause leaves the folder byte for byte as it was.
+- [ ] An address that starts with `-`, or names a transport that runs a command, is refused before git is started.
+- [ ] No file in `apps/vscode/src/sync/` imports `vscode`, and the lint rule fails if one does.
+- [ ] No password or token appears in any log line or message the engine can produce.
+- [ ] Global git settings are the same before and after the tests.
+- [ ] Tracker questions 4 and 5 are answered in a comment on this issue.
+
+## Out of scope
+
+- Anything a person sees: commands, the status bar, messages and timing (#29).
+- Creating a repository on a host, and the visibility check itself (#29 calls `gh` and passes the answer in).
+- Git LFS, submodules and more than one branch.
+- Shortening or cleaning the repository's history.
+- Recovering from a rewritten history other than by pausing.

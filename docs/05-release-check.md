@@ -1,5 +1,7 @@
 # Notoak part 5: release check and publishing
 
+> **Version 0.1.** This document specifies Notoak 0.1 and is kept as it was. Version 0.2 is specified in [10-tracker.md](10-tracker.md) and the documents after it.
+
 **Issue:** [#6](https://github.com/mdadnanengg/notoak/issues/6) · **Priority:** low · **Blocked by:** #5 · **Tracker:** [#1](https://github.com/mdadnanengg/notoak/issues/1) · **Wave 5:** starts when #5 is merged. This is the last part.
 
 ## Summary

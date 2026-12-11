@@ -1,5 +1,7 @@
 # Notoak part 4: distribution preparation (packages and listings, without publishing)
 
+> **Version 0.1.** This document specifies Notoak 0.1 and is kept as it was. Version 0.2 is specified in [10-tracker.md](10-tracker.md) and the documents after it.
+
 **Issue:** [#5](https://github.com/mdadnanengg/notoak/issues/5) · **Priority:** medium · **Blocked by:** #4 · **Tracker:** [#1](https://github.com/mdadnanengg/notoak/issues/1) · **Wave 4:** starts when #4 is merged.
 
 ## Summary

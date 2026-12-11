@@ -1,0 +1,3 @@
+Kept by another program
+
+Not a note: it is inside a folder whose name starts with a dot

@@ -18,6 +18,17 @@ export function isNoteFile(name: string, size: number): boolean {
   return name.endsWith(".txt") && size <= LARGEST;
 }
 
+// Whether a path relative to the notes folder, with either separator, is a note, an archived note
+// or neither (undefined). An archived note sits in `archive` at the path it had as a note.
+export function kindOf(path: string): "note" | "archived" | undefined {
+  const folders = path.split(/[\\/]/);
+  const name = folders.pop() ?? "";
+  if (!name.endsWith(".txt")) return undefined;
+  if (folders.some((folder) => folder.startsWith("."))) return undefined;
+  if (folders[0]?.toLowerCase() !== "archive") return "note";
+  return folders[1]?.toLowerCase() === "archive" ? undefined : "archived";
+}
+
 export function parse(fileText: string): Note {
   const start = fileText.startsWith(BYTE_ORDER_MARK) ? 1 : 0;
   const [title = "", ...rest] = toLf(fileText.slice(start)).split("\n");
@@ -94,6 +105,36 @@ export function timeOf(name: string): number | undefined {
   if (!match) return undefined;
   const [, year, month, day, hour, minute, second, ms] = match.map(Number);
   return new Date(year!, month! - 1, day, hour, minute, second, ms).getTime();
+}
+
+const NOT_IN_NAMES = /[\\/:*?"<>|\p{Cc}]/gu;
+const RESERVED = /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])$/i;
+
+// The file name a note gets from its shown title, made free of the names in use without regard to
+// case or Unicode form, or undefined when the note keeps its date name.
+export function nameFromTitle(
+  title: string,
+  inUse: ReadonlySet<string>,
+): string | undefined {
+  const cleaned = title
+    .replace(NOT_IN_NAMES, " ")
+    .replace(/ +/g, " ")
+    .replace(/^[ .]+|[ .]+$/g, "");
+  // Counted in characters, so a character made of two UTF-16 units is never cut in half.
+  const name = [...cleaned]
+    .slice(0, 80)
+    .join("")
+    .replace(/[ .]+$/, "");
+  const reserved = RESERVED.test(name.split(".")[0]?.trimEnd() ?? "");
+  if (name === "" || reserved || timeOf(`${name}.txt`) !== undefined) {
+    return undefined;
+  }
+  // Some file systems treat other forms of the same letters as one name too.
+  const taken = new Set([...inUse].map(comparable));
+  let free = `${name}.txt`;
+  for (let n = 2; taken.has(comparable(free)); n += 1)
+    free = `${name} ${n}.txt`;
+  return free;
 }
 
 // What text typed in an editor still needs to follow the write rule: an empty line under the title,

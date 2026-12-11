@@ -1,5 +1,7 @@
 # Notoak part 2: Claude Code panel (pane, quick box, list, search, edit, archive, /note)
 
+> **Version 0.1.** This document specifies Notoak 0.1 and is kept as it was. Version 0.2 is specified in [10-tracker.md](10-tracker.md) and the documents after it.
+
 **Issue:** [#3](https://github.com/mdadnanengg/notoak/issues/3) · **Priority:** high · **Blocked by:** #2 · **Tracker:** [#1](https://github.com/mdadnanengg/notoak/issues/1) · **Wave 2:** starts when #2 is merged. This is the trial version: #4 starts only after this panel was used every day for a week.
 
 ## Summary
