@@ -4,16 +4,19 @@ import {
   readdir,
   readFile,
   rename,
+  rmdir,
   stat,
   unlink,
   writeFile,
 } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative } from "node:path";
 
 import {
   isNote,
   isNoteFile,
+  kindOf,
+  nameFromTitle,
   newName,
   parse,
   search,
@@ -23,9 +26,12 @@ import {
 } from "./format";
 import type { NoteFile } from "./format";
 
+// `id` is the note's path inside the notes folder, or inside `archive` for an archived note, with
+// `/` between the parts. `folder` is the part before the file name, empty in the top folder.
 export interface Listed {
   id: string;
   path: string;
+  folder: string;
   shownTitle: string;
   title: string;
   text: string;
@@ -45,22 +51,17 @@ export function archiveOf(folder: string): string {
   return join(folder, "archive");
 }
 
-export async function listNotes(folder: string): Promise<Listed[]> {
-  const files = await Promise.all(
-    (await namesIn(folder)).map((name) => read(folder, name)),
-  );
-  const notes = files.filter((file) => file !== undefined).filter(isNote);
-  return sort(notes).map((note) => ({
-    id: note.name,
-    path: join(folder, note.name),
-    shownTitle: shownTitle(note),
-    title: note.title,
-    text: note.text,
-  }));
+// The notes of every note folder, newest first, and every note folder, also the empty ones.
+export async function listNotes(
+  folder: string,
+): Promise<{ notes: Listed[]; folders: string[] }> {
+  const { files, folders } = await walk(folder);
+  return { notes: await readAll(folder, files), folders };
 }
 
-export function listArchived(folder: string): Promise<Listed[]> {
-  return listNotes(archiveOf(folder));
+export async function listArchived(folder: string): Promise<Listed[]> {
+  const archive = archiveOf(folder);
+  return readAll(archive, (await walk(archive)).files);
 }
 
 export function searchNotes(notes: Listed[], query: string): Listed[] {
@@ -68,17 +69,18 @@ export function searchNotes(notes: Listed[], query: string): Listed[] {
 }
 
 // No file is made until the note is saved, so the names given out are remembered.
-export async function newNotePath(folder: string): Promise<string> {
-  const inUse = new Set([...(await namesIn(folder)), ...handedOut]);
+export async function newNotePath(folder: string, at = ""): Promise<string> {
+  const inside = join(folder, at);
+  const inUse = new Set([...(await namesIn(inside)), ...handedOut]);
   const name = newName(Date.now(), inUse);
   handedOut.add(name);
-  return join(folder, name);
+  return join(inside, name);
 }
 
-// Whether `path` is a file directly inside the notes folder.
-export function isInFolder(folder: string, path: string): boolean {
+// What a full path is to the notes folder: a note, an archived note or neither.
+export function kindAt(folder: string, path: string) {
   const inside = relative(folder, path);
-  return inside !== "" && inside !== ".." && !inside.includes(sep);
+  return isAbsolute(inside) ? undefined : kindOf(inside);
 }
 
 // Writes what a new note's tab saves. A file is made only for a note, so an empty note is never
@@ -93,52 +95,165 @@ export async function writeNewNote(
   await writeFile(path, content);
 }
 
-export function archiveNote(folder: string, id: string): Promise<void> {
-  return move(id, folder, archiveOf(folder));
+export function archiveNote(folder: string, id: string): Promise<boolean> {
+  return move(join(folder, id), dirname(join(archiveOf(folder), id)));
 }
 
-export function restoreNote(folder: string, id: string): Promise<void> {
-  return move(id, archiveOf(folder), folder);
+// The folder is made again if it is gone.
+export function restoreNote(folder: string, id: string): Promise<boolean> {
+  return move(join(archiveOf(folder), id), dirname(join(folder, id)));
 }
 
-// The only code that removes a file.
+// `to` is a note folder as listed, empty for the top folder. Gives false when the note is in it.
+export function moveNote(
+  folder: string,
+  id: string,
+  to: string,
+): Promise<boolean> {
+  return move(join(folder, id), join(folder, to));
+}
+
+// Why `name` cannot be given to a folder inside `at`: it breaks the contract's naming rule, or
+// something there has that name already. `own` is the present name of a folder being renamed.
+export async function folderNameProblem(
+  folder: string,
+  at: string,
+  name: string,
+  own?: string,
+): Promise<"not allowed" | "taken" | undefined> {
+  const isArchive = at === "" && name.toLowerCase() === "archive";
+  if (isArchive || nameFromTitle(name, new Set()) !== `${name}.txt`) {
+    return "not allowed";
+  }
+  const taken = (await namesIn(join(folder, at))).map(comparable);
+  const isOwn = own !== undefined && comparable(own) === comparable(name);
+  return !isOwn && taken.includes(comparable(name)) ? "taken" : undefined;
+}
+
+export async function makeFolder(
+  folder: string,
+  at: string,
+  name: string,
+): Promise<void> {
+  await mkdir(join(folder, at, name));
+}
+
+export async function renameFolder(
+  folder: string,
+  path: string,
+  name: string,
+): Promise<void> {
+  await rename(join(folder, path), join(folder, path, "..", name));
+}
+
+// The call fails on a folder that holds anything, so no file is ever removed with it.
+export async function removeFolder(
+  folder: string,
+  path: string,
+): Promise<void> {
+  await rmdir(join(folder, path));
+}
+
+// Removes zero-length files, whatever their names. One of the two places that remove anything.
 export async function removeEmptyNotes(folder: string): Promise<void> {
-  for (const name of await namesIn(folder)) {
-    if (timeOf(name) === undefined) continue;
-    try {
-      const path = join(folder, name);
-      const file = await lstat(path);
-      const isOld = Date.now() - file.mtimeMs > ONE_MINUTE;
-      if (file.isFile() && file.size === 0 && isOld) await unlink(path);
-    } catch {
-      // A file that cannot be removed is left for the next time.
+  const roots = [folder, archiveOf(folder)];
+  for (const root of roots) {
+    for (const file of (await walk(root)).files) {
+      if (!file.endsWith(".txt")) continue;
+      try {
+        const path = join(root, file);
+        const found = await lstat(path);
+        const isOld = Date.now() - found.mtimeMs > ONE_MINUTE;
+        if (found.isFile() && found.size === 0 && isOld) await unlink(path);
+      } catch {
+        // A file that cannot be removed is left for the next time.
+      }
     }
   }
 }
 
-// A rename replaces a file of the same name without asking, and only the file system knows which
-// names are the same to it.
-async function move(id: string, from: string, to: string): Promise<void> {
+// A rename replaces a file of the same name without asking, so a taken name moves on by the
+// contract's rule. A name counts as taken when the contract or the file system says so.
+async function move(from: string, to: string): Promise<boolean> {
+  if (relative(dirname(from), to) === "") return false;
   await mkdir(to, { recursive: true });
-  const inUse = new Set<string>();
-  let name = id;
-  while (await isThere(join(to, name))) {
-    inUse.add(name);
-    name = newName(timeOf(id) ?? Date.now(), inUse);
+  const taken = new Set((await readdir(to)).map(comparable));
+  const name = basename(from);
+  let free = name;
+  for (
+    let n = 1;
+    taken.has(comparable(free)) || (await isThere(join(to, free)));
+    n += 1
+  ) {
+    free = nth(name, n);
   }
-  await rename(join(from, id), join(to, name));
+  await rename(from, join(to, free));
+  return true;
 }
 
-async function read(
-  folder: string,
-  name: string,
-): Promise<NoteFile | undefined> {
+// The name tried after `name` is taken `n` times: a date name moves on one millisecond, any other
+// gets " 2", " 3" before the extension.
+function nth(name: string, n: number): string {
+  const time = timeOf(name);
+  if (time !== undefined) return newName(time + n, new Set());
+  return `${name.slice(0, -".txt".length)} ${n + 1}.txt`;
+}
+
+// The folder part of a path with `/` between the parts, empty for the top folder.
+export function parentOf(path: string): string {
+  return path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+}
+
+function comparable(name: string): string {
+  return name.toLowerCase().normalize("NFC");
+}
+
+// The files and note folders under `root`, as paths with `/` between the parts. Dot folders and an
+// `archive` folder at the top are not looked into; a folder that cannot be read is skipped.
+async function walk(
+  root: string,
+  at = "",
+): Promise<{ files: string[]; folders: string[] }> {
+  const found = { files: [] as string[], folders: [] as string[] };
+  const entries = await readdir(join(root, at), { withFileTypes: true }).catch(
+    () => [],
+  );
+  for (const entry of entries) {
+    const path = at === "" ? entry.name : `${at}/${entry.name}`;
+    if (!entry.isDirectory()) found.files.push(path);
+    else if (!entry.name.startsWith(".") && path.toLowerCase() !== "archive") {
+      const inner = await walk(root, path);
+      found.folders.push(path, ...inner.folders);
+      found.files.push(...inner.files);
+    }
+  }
+  return found;
+}
+
+async function readAll(root: string, files: string[]): Promise<Listed[]> {
+  const read = await Promise.all(files.map((file) => readNote(root, file)));
+  const notes = read.filter((note) => note !== undefined).filter(isNote);
+  return sort(notes).map(({ id, title, text }) => ({
+    id,
+    path: join(root, id),
+    folder: parentOf(id),
+    shownTitle: shownTitle({ title, text }),
+    title,
+    text,
+  }));
+}
+
+async function readNote(
+  root: string,
+  id: string,
+): Promise<(NoteFile & { id: string }) | undefined> {
   try {
-    const path = join(folder, name);
+    const path = join(root, id);
+    const name = basename(path);
     const file = await stat(path);
     if (!file.isFile() || !isNoteFile(name, file.size)) return undefined;
     const fileText = await readFile(path, "utf8");
-    return { ...parse(fileText), name, modified: file.mtimeMs };
+    return { ...parse(fileText), id, name, modified: file.mtimeMs };
   } catch {
     return undefined;
   }

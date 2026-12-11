@@ -1,5 +1,5 @@
 import { open, readFile } from "node:fs/promises";
-import { relative, sep } from "node:path";
+import { basename } from "node:path";
 import {
   Disposable,
   EndOfLine,
@@ -14,6 +14,7 @@ import type { TextDocument } from "vscode";
 
 import { isNote, isNoteFile, missing, parse } from "./format";
 import { NEW, tabsOf } from "./newnote";
+import { kindAt } from "./notes";
 
 const AFTER_TYPING = 1000;
 // Notes saved without their final line ending, because the cursor was where it goes.
@@ -60,17 +61,18 @@ export function startAutosave(folder: () => string): Disposable {
   );
 }
 
-// A note in the notes folder or its archive. A file that is too large is not one.
+// A note or an archived note, in any note folder. A file that is too large is not one.
 export function isNoteDocument(
   document: TextDocument,
   folder: string,
 ): boolean {
   const { uri } = document;
   if (uri.scheme !== "file" && uri.scheme !== NEW) return false;
-  const parts = relative(folder, uri.fsPath).split(sep);
-  if (parts.length === 2 && parts[0] === "archive") parts.shift();
-  if (parts.length !== 1) return false;
-  return isNoteFile(parts[0]!, Buffer.byteLength(document.getText()));
+  if (kindAt(folder, uri.fsPath) === undefined) return false;
+  return isNoteFile(
+    basename(uri.fsPath),
+    Buffer.byteLength(document.getText()),
+  );
 }
 
 // An empty document is never saved, so a note is not emptied by accident.

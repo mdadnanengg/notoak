@@ -1,18 +1,23 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { mkdir, readdir, readFile, utimes, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { missing } from "../src/format";
 import {
   archiveNote,
   folderFor,
-  isInFolder,
+  folderNameProblem,
+  kindAt,
   listArchived,
   listNotes,
+  makeFolder,
+  moveNote,
   newNotePath,
   removeEmptyNotes,
+  removeFolder,
+  renameFolder,
   restoreNote,
   searchNotes,
   writeNewNote,
@@ -35,6 +40,7 @@ afterEach(() => rmSync(folder, { recursive: true }));
 
 async function put(name: string, text: string | Buffer, secondsAgo = 0) {
   const path = join(folder, name);
+  await mkdir(dirname(path), { recursive: true });
   await writeFile(path, text);
   const time = new Date(Date.now() - secondsAgo * 1000);
   await utimes(path, time, time);
@@ -102,27 +108,35 @@ describe("archive and restore", () => {
   });
 });
 
-test("cleanup removes only an old, zero-length, Notoak-named file", async () => {
-  await mkdir(archive);
+test("cleanup removes only old, zero-length .txt files in note folders and archive", async () => {
   await mkdir(join(folder, "20260101-090000-009.txt"));
   await put(NAME, "", 61);
   await put(NEXT, "", 30);
   await put("todo.txt", "", 3600);
+  await put("todo.md", "", 3600);
   await put("20260101-090000-002.txt", "a", 3600);
   await put("20260101-090000-003.txt", "\n", 3600);
   await put("20260101-090000-004.txt", "\ufeff", 3600);
+  await put(join("work", "deep", "empty.txt"), "", 3600);
+  await put(join(".git", "empty.txt"), "", 3600);
   await put(join("archive", NAME), "", 3600);
+  await put(join("archive", "work", "empty.txt"), "", 3600);
   await removeEmptyNotes(folder);
   expect((await readdir(folder)).sort()).toEqual([
+    ".git",
     NEXT,
     "20260101-090000-002.txt",
     "20260101-090000-003.txt",
     "20260101-090000-004.txt",
     "20260101-090000-009.txt",
     "archive",
-    "todo.txt",
+    "todo.md",
+    "work",
   ]);
-  expect(await readdir(archive)).toEqual([NAME]);
+  expect(await readdir(join(folder, "work", "deep"))).toEqual([]);
+  expect(await readdir(join(folder, ".git"))).toEqual(["empty.txt"]);
+  expect(await readdir(join(archive, "work"))).toEqual([]);
+  expect(await readdir(archive)).toEqual(["work"]);
 });
 
 test("the lists follow the contract and leave out what is not a note", async () => {
@@ -135,11 +149,12 @@ test("the lists follow the contract and leave out what is not a note", async () 
   await put("large.txt", "a".repeat(1024 * 1024 + 1));
   await put(join("archive", "gone.txt"), "Gone");
 
-  const notes = await listNotes(folder);
+  const { notes } = await listNotes(folder);
   expect(notes).toEqual([
     {
       id: "new.txt",
       path: join(folder, "new.txt"),
+      folder: "",
       shownTitle: "Only text",
       title: "",
       text: "Only text",
@@ -147,6 +162,7 @@ test("the lists follow the contract and leave out what is not a note", async () 
     {
       id: "old.txt",
       path: join(folder, "old.txt"),
+      folder: "",
       shownTitle: "Old",
       title: "Old",
       text: "étage",
@@ -160,7 +176,7 @@ test("the lists follow the contract and leave out what is not a note", async () 
 
 test("a folder that does not exist has no notes", async () => {
   const none = join(folder, "none");
-  expect(await listNotes(none)).toEqual([]);
+  expect(await listNotes(none)).toEqual({ notes: [], folders: [] });
   expect(await listArchived(none)).toEqual([]);
   await removeEmptyNotes(none);
 });
@@ -210,11 +226,156 @@ describe("a new note's tab", () => {
     expect(await readFile(join(folder, NAME), "utf8")).toBe("\n\n\n");
   });
 
-  test("reaches only files directly inside the notes folder", () => {
-    expect(isInFolder(folder, join(folder, NAME))).toBe(true);
-    expect(isInFolder(folder, join(folder, "archive", NAME))).toBe(false);
-    expect(isInFolder(folder, join(folder, "..", NAME))).toBe(false);
-    expect(isInFolder(folder, folder)).toBe(false);
-    expect(isInFolder(folder, join(tmpdir(), NAME))).toBe(false);
+  test("reaches only notes, in every note folder", () => {
+    expect(kindAt(folder, join(folder, NAME))).toBe("note");
+    expect(kindAt(folder, join(folder, "a", "b", NAME))).toBe("note");
+    expect(kindAt(folder, join(folder, "a", "b", "x.md"))).toBe(undefined);
+    expect(kindAt(folder, join(folder, "archive", "a", NAME))).toBe("archived");
+    expect(kindAt(folder, join(folder, ".git", NAME))).toBe(undefined);
+    expect(kindAt(folder, join(folder, "..", NAME))).toBe(undefined);
+    expect(kindAt(folder, folder)).toBe(undefined);
+    expect(kindAt(folder, join(tmpdir(), NAME))).toBe(undefined);
+  });
+});
+
+describe("folders", () => {
+  test("are listed at any depth, but not dot folders or archive", async () => {
+    await put("top.txt", "Top", 30);
+    await put(join("work", "a.txt"), "A", 20);
+    await put(join("work", "meetings", "b.txt"), "B", 10);
+    await mkdir(join(folder, "empty"));
+    await put(join(".git", "c.txt"), "C");
+    await put(join(".hidden", "inner", "d.txt"), "D");
+    await put(join("archive", "work", "e.txt"), "E");
+
+    const { notes, folders } = await listNotes(folder);
+    expect(folders.sort()).toEqual(["empty", "work", "work/meetings"]);
+    expect(notes.map(({ id, folder }) => [id, folder])).toEqual([
+      ["work/meetings/b.txt", "work/meetings"],
+      ["work/a.txt", "work"],
+      ["top.txt", ""],
+    ]);
+    expect(notes[0]?.path).toBe(join(folder, "work", "meetings", "b.txt"));
+    const archived = await listArchived(folder);
+    expect(archived.map(({ id, folder }) => [id, folder])).toEqual([
+      ["work/e.txt", "work"],
+    ]);
+  });
+
+  test("names follow the contract's rule and are not taken twice", async () => {
+    await mkdir(join(folder, "Work"));
+    const problem = (at: string, name: string, own?: string) =>
+      folderNameProblem(folder, at, name, own);
+    expect(await problem("", "ideas")).toBe(undefined);
+    expect(await problem("", "work")).toBe("taken");
+    expect(await problem("", "work", "Work")).toBe(undefined);
+    expect(await problem("Work", "archive")).toBe(undefined);
+    for (const name of [
+      "",
+      "archive",
+      "Archive",
+      ".git",
+      "a/b",
+      "a\\b",
+      "CON",
+      "x.",
+      " x",
+      "a  b",
+      "20260101-090000-000",
+    ]) {
+      expect(await problem("", name)).toBe("not allowed");
+    }
+  });
+
+  test("are made, renamed and removed only when empty", async () => {
+    await makeFolder(folder, "", "work");
+    await makeFolder(folder, "work", "meetings");
+    await expect(makeFolder(folder, "", "work")).rejects.toThrow();
+    await put(join("work", "meetings", "a.txt"), "A");
+
+    await renameFolder(folder, "work/meetings", "calls");
+    expect(await readdir(join(folder, "work"))).toEqual(["calls"]);
+    expect(await readFile(join(folder, "work", "calls", "a.txt"), "utf8")).toBe(
+      "A",
+    );
+
+    await expect(removeFolder(folder, "work")).rejects.toThrow();
+    await expect(removeFolder(folder, "work/calls")).rejects.toThrow();
+    expect(await readFile(join(folder, "work", "calls", "a.txt"), "utf8")).toBe(
+      "A",
+    );
+    await put(join("work", "empty", ".keep"), "");
+    await expect(removeFolder(folder, "work/empty")).rejects.toThrow();
+
+    await mkdir(join(folder, "work", "gone"));
+    await removeFolder(folder, "work/gone");
+    expect((await readdir(join(folder, "work"))).sort()).toEqual([
+      "calls",
+      "empty",
+    ]);
+  });
+
+  test("a note moves to another folder and to the top", async () => {
+    await put("a.txt", "A");
+    expect(await moveNote(folder, "a.txt", "work/deep")).toBe(true);
+    expect(await readdir(folder)).toEqual(["work"]);
+    expect(await readFile(join(folder, "work", "deep", "a.txt"), "utf8")).toBe(
+      "A",
+    );
+
+    expect(await moveNote(folder, "work/deep/a.txt", "")).toBe(true);
+    expect(await readdir(join(folder, "work", "deep"))).toEqual([]);
+    expect(await readFile(join(folder, "a.txt"), "utf8")).toBe("A");
+  });
+
+  test("a move onto the note's own folder changes nothing", async () => {
+    await put(join("work", "a.txt"), "A");
+    expect(await moveNote(folder, "work/a.txt", "work")).toBe(false);
+    expect(await readdir(join(folder, "work"))).toEqual(["a.txt"]);
+  });
+
+  test("a move onto a taken name keeps both files", async () => {
+    await put("Plan.txt", "moved");
+    await put(join("work", "plan.txt"), "first");
+    await put(join("work", "Plan 2.txt"), "second");
+    await put(NAME, "moved date");
+    await put(join("work", NAME), "first date");
+    await moveNote(folder, "Plan.txt", "work");
+    await moveNote(folder, NAME, "work");
+    expect(await readdir(folder)).toEqual(["work"]);
+    const texts = async (...names: string[]) =>
+      Promise.all(
+        names.map((name) => readFile(join(folder, "work", name), "utf8")),
+      );
+    expect(await texts("plan.txt", "Plan 2.txt", "Plan 3.txt")).toEqual([
+      "first",
+      "second",
+      "moved",
+    ]);
+    expect(await texts(NAME, NEXT)).toEqual(["first date", "moved date"]);
+  });
+
+  test("archive keeps the folder path and restore makes the folder again", async () => {
+    await put(join("work", "deep", "a.txt"), "A");
+    await archiveNote(folder, "work/deep/a.txt");
+    expect(await readFile(join(archive, "work", "deep", "a.txt"), "utf8")).toBe(
+      "A",
+    );
+    await removeFolder(folder, "work/deep");
+    await removeFolder(folder, "work");
+    expect(await readdir(folder)).toEqual(["archive"]);
+
+    const [archived] = await listArchived(folder);
+    await restoreNote(folder, archived!.id);
+    expect(await readFile(join(folder, "work", "deep", "a.txt"), "utf8")).toBe(
+      "A",
+    );
+    expect(await readdir(join(archive, "work", "deep"))).toEqual([]);
+  });
+
+  test("a new note is begun in the folder asked for", async () => {
+    const path = await newNotePath(folder, "work/deep");
+    expect(dirname(path)).toBe(join(folder, "work", "deep"));
+    expect(kindAt(folder, path)).toBe("note");
   });
 });

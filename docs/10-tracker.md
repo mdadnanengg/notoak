@@ -155,6 +155,8 @@ Each is answered in a comment on the issue named, before that issue's pull reque
 
 Not confirmed, and therefore in the table above: questions 1 to 7.
 
+Question 2 was not checked while building #25: Cursor is not installed on the computer it was built on, so whether dragging a row onto a folder works in Cursor is still unknown. Moving a note with Move to Folder… does not depend on it.
+
 ## Open questions
 
 - The name and wording of the thanks line, and that person's agreement (#30).

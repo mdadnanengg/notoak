@@ -85,6 +85,18 @@ Keyboard: every action is a command or a row's menu entry, so all of it works wi
 - [ ] Every string shown is in the Design table or in the version 0.1 words.
 - [ ] Tracker question 2 is answered in a comment on this issue.
 
+## As built
+
+Choices made while building, where the text above leaves room:
+
+- Dropping a note on another note's row moves it into that note's folder.
+- New Note and New Folder are on a folder's row as buttons and in its menu, so they can be reached from the keyboard; Rename Folder and Remove Folder are in the menu.
+- Notoak: Move to Folder… in the command list moves the note in the active tab.
+- Rename Folder saves the notes inside first, as Archive does; it stops, and shows the note, only when one still has unsaved typing after that.
+- A folder name is refused when the file-name rule would change it in any way, so a name is never changed without the person seeing it. `archive` is refused at the top only.
+- A move to a folder that was removed outside VS Code makes the folder again, as Restore does.
+- The folder watcher covers everything under the notes folder except what is inside a dot folder, so folders made or removed outside VS Code also refresh the list.
+
 ## Out of scope
 
 - Moving a folder, and moving several notes at once.
