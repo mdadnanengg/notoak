@@ -50,6 +50,11 @@
     "views": {
       "notoak": [
         {
+          "id": "notoak.recent",
+          "name": "Recent",
+          "icon": "media/notoak.svg"
+        },
+        {
           "id": "notoak.notes",
           "name": "Notes",
           "icon": "media/notoak.svg"

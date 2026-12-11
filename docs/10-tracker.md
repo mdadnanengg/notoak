@@ -157,6 +157,8 @@ Not confirmed, and therefore in the table above: questions 1 to 7.
 
 Question 2 was not checked while building #25: Cursor is not installed on the computer it was built on, so whether dragging a row onto a folder works in Cursor is still unknown. Moving a note with Move to Folder… does not depend on it.
 
+Question 3, checked while building #27 only by reading the extension host code of VS Code 1.149.1, not by closing tabs by hand: a closed tab's event gives the tab as it was, and its input is rebuilt from the address the workbench sent, for an editor of text whatever the address's scheme. So both a plain file tab and a new note's first tab (`notoak:` address) should arrive as text tabs with their address. Cursor is not installed, so it was not read there.
+
 Question 4, checked while building #28 only from Git 2.38.0's documentation and source (`builtin/merge-tree.c`): `merge-tree --write-tree -z --no-messages` and `--allow-unrelated-histories` exist there, and the output is the form the engine reads (the tree, then `mode object stage<TAB>path` for each clashing file, each ending in NUL; exit code 1 on a clash). The engine was run only on Git 2.56.1; no 2.38 binary was tried, so 2.38 stays the stated lowest version without having been run.
 
 Question 5, checked while building #28: with terminal prompts off and no credential helper, a missing sign-in fails at once and pauses with the sign-in reason (tested against a local server answering 401; a token in the address never reaches the message). ssh is started with `-o BatchMode=yes`, so it fails at once instead of asking, but no ssh test was run. A credential helper that opens its own sign-in window was not tried, so whether it still works with prompts off is unknown.

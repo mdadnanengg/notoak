@@ -83,6 +83,21 @@ States: search with title matches, with text matches only, with none; fewer than
 - [ ] A note with unsaved typing is not renamed.
 - [ ] Tracker question 3 is answered in a comment on this issue.
 
+## As built
+
+Choices made while building, where the text above leaves room:
+
+- The editor's search box sorts its rows by its own rule once something is typed (shorter and alphabetical titles first). Notoak turns that off with the quick pick's `sortByLabel` switch, which is outside VS Code's official extension API; VS Code 1.149.1 accepts it (read in its extension host code). An editor that refuses it keeps its own order, and search still works.
+- The ranking is VS Code's own layer over the contract's search: which notes match is unchanged, so the conformance tests still hold for both interfaces.
+- The excerpt line is trimmed of spaces at both ends before it is cut.
+- A folder name and an excerpt are shown as plain text, as titles already were, so `$(` in them never draws an icon.
+- A clash when naming a file uses the same code as moving a note: a name counts as taken by the contract's comparison or when the file system has it.
+- A file too large to be a note is never renamed. Archived notes are not renamed; a note is named when its tab closes in a note folder.
+- A tab closed by Archive, Move or Rename Folder belongs to a file that has moved already, so nothing is renamed then.
+- Recent has no row menu; its rows open the note, as in Notes.
+- A preview tab that the editor replaces with another note counts as closed, so a saved note opened from a list by a single click may be named when the next one is opened.
+- Reopening a closed tab after its note was named opens the old date address, which is empty; the note itself is under its new name in the lists.
+
 ## Out of scope
 
 - Renaming a file again when its title changes later.
