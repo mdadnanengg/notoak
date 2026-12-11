@@ -62,6 +62,20 @@ A second version is made only for a real clash. No conflict marker is ever writt
 
 **Setup functions**, used by #29: turn a folder into a repository; attach an address; first run against an empty repository (push) and against one that already holds notes (both sets of notes are kept; the same path on both sides with different text gives a second version). A repository that holds any file that is not a note file is refused, apart from `.gitignore`, `.gitattributes`, and a `README` or `LICENSE` file at the top. A notes folder that sits inside another repository is refused.
 
+## As built
+
+Decided while building, for #29 and later parts:
+
+- **Files:** `apps/vscode/src/sync/git.ts` (starting git, the address check, what git's messages mean), `run.ts` (`run`, `firstRun`, the lock, the second-version name) and `setup.ts` (`init`, `attach`).
+- **Calls:** `init(folder)` and `attach(folder, address)` return nothing when done, or a refusal with a reason and a message. `firstRun(folder, options)` is run until it ends synced; after that, `run(folder, options)`. Options: `visibility`, `apply`, `device` (default: the computer's name). A result has a state (`synced`, `offline`, `paused` or `busy` when another window is running), the notes that now have a second version with that version's path, and for a pause the reason and git's message.
+- **Branch:** the first run takes the repository's default branch (`main` for an empty repository) and records it in the repository's own settings as `notoak.branch`.
+- **Only https and ssh** reach a host: every call sets `protocol.allow=never` with https and ssh allowed. A person's own setting for one protocol still wins; a transport that runs a command never does.
+- **Second versions:** the device in `(from <device>)` is read from the other side's commit message (`Sync from <device>`), else its author. No second version is made when the other side's text is already a note in the joined result, so a run stopped after writing its files and run again makes no duplicate.
+- **Writing:** the joined result is written by `git restore`, for note paths only, before the branch is moved. A note that changed since the run's commit stops the write, and the run begins again from its commit. A file in the way that the run cannot commit (a note over 1 MB, a file git ignores, or a name that differs only in case on a disk that ignores case) pauses the run with reason "other" and that path in the message.
+- **ssh** gets `-o BatchMode=yes` only when the command is OpenSSH's `ssh`; a program set in `GIT_SSH` or another program in `core.sshCommand` (such as plink) is used as it is.
+- **The lock** is `.git/notoak.lock`, holding the owner's process number. It is the one file sync itself removes, at the end of each run.
+- **Not checked by a test:** a git older than 2.38 (only the version check is tested), and ssh.
+
 ## Scope
 
 - New folder `apps/vscode/src/sync/`: running git, one run, the pause checks, the lock, the second-version name, the setup functions. Plain functions in a few files.

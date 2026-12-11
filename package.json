@@ -6,7 +6,7 @@
     "format": "prettier --write . \"!docs\"",
     "format:check": "prettier --check . \"!docs\"",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit --strict --noUncheckedIndexedAccess --skipLibCheck --target es2023 --module preserve --allowImportingTsExtensions --types node apps/claude-code/hooks/notes.ts tests/conformance.test.ts apps/vscode/test/notes.test.ts",
+    "typecheck": "tsc --noEmit --strict --noUncheckedIndexedAccess --skipLibCheck --target es2023 --module preserve --allowImportingTsExtensions --types node apps/claude-code/hooks/notes.ts tests/conformance.test.ts apps/vscode/test/notes.test.ts apps/vscode/test/sync/helper.ts apps/vscode/test/sync/engine.test.ts apps/vscode/test/sync/random.test.ts apps/vscode/test/sync/pure.test.ts",
     "test": "vitest run --exclude \"apps/claude-code/**\" --maxWorkers=50%",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm run check --prefix apps/vscode && npm test"
   },
