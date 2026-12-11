@@ -8,7 +8,7 @@ import {
   utimesSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import expected from "../packages/note-format/fixtures/expected.json";
@@ -23,14 +23,30 @@ const folder = mkdtempSync(join(tmpdir(), "notoak-"));
 
 beforeAll(() => {
   cpSync(FIXTURES, folder, { recursive: true });
-  const samples = [...expected.notes, expected.notANote, expected.archived];
-  for (const { file, modified } of samples) {
+  const samples = [
+    ...expected.notes,
+    expected.notANote,
+    ...expected.archived.map((note) => ({
+      ...note,
+      folder: posix.join("archive", note.folder),
+    })),
+  ];
+  for (const { file, folder: from, modified } of samples) {
     const time = new Date(modified);
-    utimesSync(join(folder, file), time, time);
+    utimesSync(join(folder, from, file), time, time);
   }
 });
 
 afterAll(() => rmSync(folder, { recursive: true }));
+
+// Every file under `at`, as a path relative to the notes folder with `/` between the parts.
+function walk(at = ""): string[] {
+  const entries = readdirSync(join(folder, at), { withFileTypes: true });
+  return entries.flatMap((entry) => {
+    const path = posix.join(at, entry.name);
+    return entry.isDirectory() ? walk(path) : [path];
+  });
+}
 
 type Format = Omit<typeof claudeCode, "sameNote">;
 
@@ -38,55 +54,72 @@ describe.each<[string, Format]>([
   ["Claude Code", claudeCode],
   ["VS Code", vscode],
 ])("%s", (_, format) => {
-  function load(from: string) {
-    const notes = readdirSync(from, { withFileTypes: true })
-      .filter((entry) => entry.isFile())
-      .map(({ name }) => ({ name, stat: statSync(join(from, name)) }))
+  function load(kind: "note" | "archived") {
+    const notes = walk()
+      .filter((path) => format.kindOf(path) === kind)
+      .map((path) => {
+        const parts = path.split("/");
+        if (kind === "archived") parts.shift();
+        return {
+          path,
+          name: parts.pop() ?? "",
+          folder: parts.join("/"),
+          stat: statSync(join(folder, path)),
+        };
+      })
       .filter(({ name, stat }) => format.isNoteFile(name, stat.size))
-      .map(({ name, stat }) => ({
-        ...format.parse(readFileSync(join(from, name), "utf8")),
-        name,
+      .map(({ path, stat, ...place }) => ({
+        ...format.parse(readFileSync(join(folder, path), "utf8")),
+        ...place,
         modified: stat.mtimeMs,
       }));
     return format.sort(notes.filter(format.isNote));
   }
 
-  test("every sample note has its title, text and position", () => {
-    const inOrder = [...expected.notes].sort((a, b) => a.position - b.position);
-    const notes = load(folder).map((note) => ({
+  function shown(notes: ReturnType<typeof load>) {
+    return notes.map((note) => ({
       file: note.name,
+      folder: note.folder,
       title: note.title,
       shownTitle: format.shownTitle(note),
       text: note.text,
     }));
-    expect(notes).toEqual(
-      inOrder.map(({ file, title, shownTitle, text }) => ({
-        file,
-        title,
-        shownTitle,
-        text,
-      })),
-    );
+  }
+
+  function inOrder(samples: typeof expected.archived) {
+    return [...samples]
+      .sort((a, b) => a.position - b.position)
+      .map(({ file, folder, title, shownTitle, text }) => {
+        return { file, folder, title, shownTitle, text };
+      });
+  }
+
+  test("every sample note, in every folder, has its title, text and position", () => {
+    expect(shown(load("note"))).toEqual(inOrder(expected.notes));
   });
 
   test("the file of only spaces is not a note", () => {
-    const names = load(folder).map(({ name }) => name);
+    const names = load("note").map(({ name }) => name);
     expect(names).not.toContain(expected.notANote.file);
   });
 
-  test("the archived sample is read the same way", () => {
-    const { file, title, shownTitle, text } = expected.archived;
-    const [note, ...others] = load(join(folder, "archive"));
-    expect(others).toEqual([]);
-    expect(note && `archive/${note.name}`).toBe(file);
-    expect(note).toMatchObject({ title, text });
-    expect(note && format.shownTitle(note)).toBe(shownTitle);
+  test("the archived samples are read the same way, with their folders", () => {
+    expect(shown(load("archived"))).toEqual(inOrder(expected.archived));
+  });
+
+  test.each(expected.paths)("$path is $kind", ({ path, kind }) => {
+    expect(format.kindOf(path) ?? null).toBe(kind);
+  });
+
+  test("every sample file says whether it is a note", () => {
+    const listed = expected.paths.map(({ path }) => path);
+    expect(listed).toEqual(expect.arrayContaining(walk()));
   });
 
   test.each(expected.searches)(
     'search for "$search"',
     ({ search, matches }) => {
-      const found = format.search(load(folder), search);
+      const found = format.search(load("note"), search);
       expect(found.map(({ name }) => name)).toEqual(matches);
     },
   );
@@ -141,5 +174,11 @@ describe.each<[string, Format]>([
     expect(format.isNoteFile("a.txt", 1024 * 1024)).toBe(true);
     expect(format.isNoteFile("a.txt", 1024 * 1024 + 1)).toBe(false);
     expect(format.isNoteFile("a.md", 1)).toBe(false);
+  });
+});
+
+describe("VS Code file names from titles", () => {
+  test.each(expected.names)("$title gives $name", ({ title, inUse, name }) => {
+    expect(vscode.nameFromTitle(title, new Set(inUse)) ?? null).toBe(name);
   });
 });

@@ -2,6 +2,7 @@
   "notes": [
     {
       "file": "20260101-090000-000.txt",
+      "folder": "",
       "modified": "2026-02-03T09:00:00.000Z",
       "position": 4,
       "title": "Morning Checklist",
@@ -10,6 +11,7 @@
     },
     {
       "file": "20260102-090000-000.txt",
+      "folder": "",
       "modified": "2026-02-05T09:00:00.000Z",
       "position": 3,
       "title": "",
@@ -18,6 +20,7 @@
     },
     {
       "file": "20260103-090000-000.txt",
+      "folder": "",
       "modified": "2026-02-01T09:00:00.000Z",
       "position": 6,
       "title": "Liste f\u00fcr M\u00fcnchen",
@@ -26,6 +29,7 @@
     },
     {
       "file": "20260104-090000-000.txt",
+      "folder": "",
       "modified": "2026-02-05T09:00:00.000Z",
       "position": 2,
       "title": "Garden plan",
@@ -34,6 +38,7 @@
     },
     {
       "file": "20260105-090000-000.txt",
+      "folder": "",
       "modified": "2026-02-06T09:00:00.000Z",
       "position": 1,
       "title": "Books to read",
@@ -42,30 +47,145 @@
     },
     {
       "file": "20260106-090000-000.txt",
+      "folder": "",
       "modified": "2026-02-02T09:00:00.000Z",
       "position": 5,
       "title": "Buy stamps",
       "shownTitle": "Buy stamps",
       "text": ""
+    },
+    {
+      "file": "20260108-090000-000.txt",
+      "folder": "work",
+      "modified": "2026-01-20T09:00:00.000Z",
+      "position": 7,
+      "title": "Standup points",
+      "shownTitle": "Standup points",
+      "text": "- ask who runs the standup on Friday"
+    },
+    {
+      "file": "20260109-090000-000.txt",
+      "folder": "work/meetings",
+      "modified": "2026-01-19T09:00:00.000Z",
+      "position": 8,
+      "title": "Meeting notes",
+      "shownTitle": "Meeting notes",
+      "text": "Room 4 at ten"
     }
   ],
   "notANote": {
     "file": "20260107-090000-000.txt",
+    "folder": "",
     "modified": "2026-02-07T09:00:00.000Z"
   },
-  "archived": {
-    "file": "archive/20251201-090000-000.txt",
-    "modified": "2026-02-08T09:00:00.000Z",
-    "position": 1,
-    "title": "Old Checklist",
-    "shownTitle": "Old Checklist",
-    "text": "Cover the pots before winter"
-  },
+  "archived": [
+    {
+      "file": "20251201-090000-000.txt",
+      "folder": "",
+      "modified": "2026-02-08T09:00:00.000Z",
+      "position": 1,
+      "title": "Old Checklist",
+      "shownTitle": "Old Checklist",
+      "text": "Cover the pots before winter"
+    },
+    {
+      "file": "20251202-090000-000.txt",
+      "folder": "work",
+      "modified": "2026-01-10T09:00:00.000Z",
+      "position": 2,
+      "title": "Last sprint",
+      "shownTitle": "Last sprint",
+      "text": "Ship the folders part"
+    }
+  ],
   "searches": [
     { "search": "Checklist", "matches": ["20260101-090000-000.txt"] },
     { "search": "checkLIST", "matches": ["20260101-090000-000.txt"] },
     { "search": "\u00e9te\u0301", "matches": ["20260103-090000-000.txt"] },
-    { "search": "winter", "matches": [] }
+    { "search": "winter", "matches": [] },
+    { "search": "standup", "matches": ["20260108-090000-000.txt"] },
+    { "search": "room", "matches": ["20260102-090000-000.txt", "20260109-090000-000.txt"] },
+    { "search": "sprint", "matches": [] },
+    { "search": "another program", "matches": [] }
+  ],
+  "paths": [
+    { "path": "20260101-090000-000.txt", "kind": "note" },
+    { "path": "20260102-090000-000.txt", "kind": "note" },
+    { "path": "20260103-090000-000.txt", "kind": "note" },
+    { "path": "20260104-090000-000.txt", "kind": "note" },
+    { "path": "20260105-090000-000.txt", "kind": "note" },
+    { "path": "20260106-090000-000.txt", "kind": "note" },
+    { "path": "20260107-090000-000.txt", "kind": "note" },
+    { "path": "work/20260108-090000-000.txt", "kind": "note" },
+    { "path": "work/meetings/20260109-090000-000.txt", "kind": "note" },
+    { "path": "work\\meetings\\20260109-090000-000.txt", "kind": "note" },
+    { "path": "work/archive/Standup points.txt", "kind": "note" },
+    { "path": "Standup points (from laptop).txt", "kind": "note" },
+    { "path": "archive/20251201-090000-000.txt", "kind": "archived" },
+    { "path": "archive/work/20251202-090000-000.txt", "kind": "archived" },
+    { "path": "Archive/work/20251202-090000-000.txt", "kind": "archived" },
+    { "path": "ARCHIVE\\Old ideas.txt", "kind": "archived" },
+    { "path": "archive/archive/Old ideas.txt", "kind": null },
+    { "path": ".old/20260110-090000-000.txt", "kind": null },
+    { "path": ".git/Standup points.txt", "kind": null },
+    { "path": "work/.git/Standup points.txt", "kind": null },
+    { "path": "archive/.old/Old ideas.txt", "kind": null },
+    { "path": "notes.md", "kind": null },
+    { "path": "work/notes.md", "kind": null }
+  ],
+  "names": [
+    { "title": "Standup points", "inUse": [], "name": "Standup points.txt" },
+    { "title": "a\\b", "inUse": [], "name": "a b.txt" },
+    { "title": "a/b", "inUse": [], "name": "a b.txt" },
+    { "title": "a:b", "inUse": [], "name": "a b.txt" },
+    { "title": "a*b", "inUse": [], "name": "a b.txt" },
+    { "title": "a?b", "inUse": [], "name": "a b.txt" },
+    { "title": "a\"b", "inUse": [], "name": "a b.txt" },
+    { "title": "a<b", "inUse": [], "name": "a b.txt" },
+    { "title": "a>b", "inUse": [], "name": "a b.txt" },
+    { "title": "a|b", "inUse": [], "name": "a b.txt" },
+    { "title": "a\tb\u0007c\u007fd", "inUse": [], "name": "a b c d.txt" },
+    { "title": "Plans:  2027 / ideas?", "inUse": [], "name": "Plans 2027 ideas.txt" },
+    { "title": " ..Notes for v1.2.. ", "inUse": [], "name": "Notes for v1.2.txt" },
+    { "title": "...", "inUse": [], "name": null },
+    { "title": "", "inUse": [], "name": null },
+    { "title": "  ", "inUse": [], "name": null },
+    { "title": "???", "inUse": [], "name": null },
+    {
+      "title": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbb",
+      "inUse": [],
+      "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.txt"
+    },
+    {
+      "title": "\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33",
+      "inUse": [],
+      "name": "\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33\ud83c\udf33.txt"
+    },
+    { "title": "con", "inUse": [], "name": null },
+    { "title": "CON", "inUse": [], "name": null },
+    { "title": "Lpt9", "inUse": [], "name": null },
+    { "title": "nul.backup", "inUse": [], "name": null },
+    { "title": "con .backup", "inUse": [], "name": null },
+    { "title": "COM¹", "inUse": [], "name": null },
+    { "title": "com0", "inUse": [], "name": "com0.txt" },
+    { "title": "console", "inUse": [], "name": "console.txt" },
+    { "title": "20261130-101502-114", "inUse": [], "name": null },
+    { "title": "2026-11-30 notes", "inUse": [], "name": "2026-11-30 notes.txt" },
+    {
+      "title": "Standup points",
+      "inUse": ["standup POINTS.txt"],
+      "name": "Standup points 2.txt"
+    },
+    {
+      "title": "Standup points",
+      "inUse": ["Standup points.txt", "STANDUP POINTS 2.TXT"],
+      "name": "Standup points 3.txt"
+    },
+    {
+      "title": "Été",
+      "inUse": ["été.txt"],
+      "name": "Été 2.txt"
+    }
   ],
   "write": {
     "title": "A",

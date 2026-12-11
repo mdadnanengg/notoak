@@ -1,5 +1,7 @@
 # Notoak part 3: VS Code extension (activity-bar icon, Notes and Archived Notes lists)
 
+> **Version 0.1.** This document specifies Notoak 0.1 and is kept as it was. Version 0.2 is specified in [10-tracker.md](10-tracker.md) and the documents after it.
+
 **Issue:** [#4](https://github.com/mdadnanengg/notoak/issues/4) · **Priority:** medium · **Blocked by:** #3 · **Tracker:** [#1](https://github.com/mdadnanengg/notoak/issues/1) · **Wave 3:** was to start after a week of daily use of the Claude Code panel. The owner started it on 2026-12-01, after one day of use.
 
 ## Summary

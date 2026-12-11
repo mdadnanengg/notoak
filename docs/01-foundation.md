@@ -1,5 +1,7 @@
 # Notoak part 1: foundation (storage contract, shared fixtures, repository basics)
 
+> **Version 0.1.** This document specifies Notoak 0.1 and is kept as it was. Version 0.2 is specified in [10-tracker.md](10-tracker.md) and the documents after it.
+
 **Issue:** [#2](https://github.com/mdadnanengg/notoak/issues/2) · **Priority:** high · **Blocked by:** none · **Tracker:** [#1](https://github.com/mdadnanengg/notoak/issues/1) · **Wave 1:** starts now; every other part waits for this one.
 
 ## Summary
