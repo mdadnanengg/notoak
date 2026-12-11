@@ -29,7 +29,8 @@
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
-    "onFileSystem:notoak"
+    "onFileSystem:notoak",
+    "onStartupFinished"
   ],
   "scripts": {
     "build": "node esbuild.mjs",
@@ -91,6 +92,18 @@
         "command": "notoak.restore",
         "title": "Restore",
         "icon": "$(discard)"
+      },
+      {
+        "command": "notoak.setUpSync",
+        "title": "Notoak: Set Up Sync"
+      },
+      {
+        "command": "notoak.syncNow",
+        "title": "Notoak: Sync Now"
+      },
+      {
+        "command": "notoak.turnOffSync",
+        "title": "Notoak: Turn Off Sync"
       },
       {
         "command": "notoak.newFolder",
@@ -222,6 +235,12 @@
           "default": "",
           "scope": "machine",
           "description": "Folder where Notoak keeps your notes. Leave empty to use the Notoak folder in your home folder."
+        },
+        "notoak.sync.deviceName": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Name of this computer in second versions of a note. Leave empty to use the computer's name."
         }
       }
     }

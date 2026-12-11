@@ -11,6 +11,7 @@ import type { DataTransfer, TreeDragAndDropController } from "vscode";
 import { addressOf } from "./newnote";
 import { parentOf } from "./notes";
 import type { Listed } from "./notes";
+import { fromDevice } from "./syncui";
 
 // A row is a note, or a note folder given by its path with `/` between the parts.
 type Row = Listed | string;
@@ -82,7 +83,10 @@ function noteRow(note: Listed, showsFolder: boolean): TreeItem {
   item.id = note.id;
   item.iconPath = new ThemeIcon("note");
   item.contextValue = "note";
-  if (showsFolder && note.folder !== "") item.description = note.folder;
+  // A second version kept by sync says which computer it came from.
+  const from = fromDevice(note.path);
+  const parts = [showsFolder ? note.folder : "", from ? `from ${from}` : ""];
+  item.description = parts.filter(Boolean).join(" · ") || undefined;
   item.command = {
     title: note.shownTitle,
     command: "vscode.open",

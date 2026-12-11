@@ -153,7 +153,7 @@ Each is answered in a comment on the issue named, before that issue's pull reque
 | `gh repo create` takes `--private`, `--source` and `--push`; `gh repo view --json` offers `visibility` | The commands' own help on gh 2.101.0, 2026-12-11 |
 | A mod's folder listing tells files from folders | The panel's own listing code, which already skips entries that are not files |
 
-Not confirmed, and therefore in the table above: questions 1 to 7.
+Not confirmed, and therefore in the table above: questions 1 to 6; question 7 is answered below.
 
 Question 2 was not checked while building #25: Cursor is not installed on the computer it was built on, so whether dragging a row onto a folder works in Cursor is still unknown. Moving a note with Move to Folder… does not depend on it.
 
@@ -162,6 +162,10 @@ Question 3, checked while building #27 only by reading the extension host code o
 Question 4, checked while building #28 only from Git 2.38.0's documentation and source (`builtin/merge-tree.c`): `merge-tree --write-tree -z --no-messages` and `--allow-unrelated-histories` exist there, and the output is the form the engine reads (the tree, then `mode object stage<TAB>path` for each clashing file, each ending in NUL; exit code 1 on a clash). The engine was run only on Git 2.56.1; no 2.38 binary was tried, so 2.38 stays the stated lowest version without having been run.
 
 Question 5, checked while building #28: with terminal prompts off and no credential helper, a missing sign-in fails at once and pauses with the sign-in reason (tested against a local server answering 401; a token in the address never reaches the message). ssh is started with `-o BatchMode=yes`, so it fails at once instead of asking, but no ssh test was run. A credential helper that opens its own sign-in window was not tried, so whether it still works with prompts off is unknown.
+
+Question 6 was not checked while building #29. Notoak adds nothing of its own here: the editor reloads or keeps an open note by itself, and Notoak holds its own saves while a run may write. Whether a note without unsaved typing is reloaded, and whether one with unsaved typing asks before overwriting, was not tried in VS Code, so it stays open until it is tried by hand.
+
+Question 7, checked while building #29 with gh 2.101.0 on 2026-12-12: with no sign-in (an empty gh settings folder and no token), `gh repo view --json visibility -- github.com/<owner>/<name>` prints "To get started with GitHub CLI, please run: gh auth login" and ends with exit code 4, giving no visibility; Notoak takes any exit code other than 0 as "cannot check". For a host that is not GitHub (tried with `notoak.invalid`), gh tries to connect to that host and ends with exit code 1. Notoak never asks gh about a host other than `github.com`: such an address is "cannot check" without starting gh.
 
 ## Open questions
 

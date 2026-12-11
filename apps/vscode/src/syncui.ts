@@ -1,0 +1,473 @@
+// Sync as a person sees it (docs/16-sync-in-vscode.md): setup, timing, the status bar text and the
+// messages. Nothing here imports vscode, so it is tested without it: the editor's side is the `Ui`
+// given in. The engine in ./sync is loaded, and git or gh started, only from Set Up Sync on, and
+// only while sync is on.
+
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import { parse, shownTitle } from "./format";
+import type { Options, Result } from "./sync/run";
+
+type Visibility = NonNullable<Options["visibility"]>;
+type Engine = Awaited<ReturnType<typeof load>>;
+
+export interface Ui {
+  /** The status bar item's text; undefined hides the item. */
+  status(text: string | undefined): void;
+  message(
+    kind: "info" | "warning" | "error",
+    text: string,
+    ...buttons: string[]
+  ): PromiseLike<string | undefined>;
+  pick(items: string[]): PromiseLike<string | undefined>;
+  ask(
+    placeholder: string,
+    value?: string,
+    check?: (typed: string) => string | undefined,
+  ): PromiseLike<string | undefined>;
+}
+
+/** The extension's own storage on this computer (VS Code's global state). */
+export interface Store {
+  get(key: string): unknown;
+  update(key: string, value: unknown): PromiseLike<void>;
+}
+
+// Kept per notes folder: whether sync is on, the address once setup has one, whether the first run
+// still has to finish, and the last visibility answer with when it was found.
+interface Saved {
+  on: boolean;
+  address?: string;
+  first?: boolean;
+  checked?: number;
+  visibility?: Visibility;
+}
+
+const AFTER_SAVE = 5_000;
+const EVERY = 5 * 60_000;
+const HOUR = 60 * 60_000;
+
+const CREATE = "Create a private GitHub repository";
+const CONNECT = "Connect a repository by its address";
+const SYNC_NOW = "Sync Now";
+const TURN_OFF = "Turn Off Sync";
+const CONTINUE = "Continue";
+const CANCEL = "Cancel";
+const APPLY = "Apply";
+const KEEP = "Keep";
+const SYNCED = "Notoak: synced";
+const SYNCING = "Notoak: syncing…";
+const OFFLINE = "Notoak: offline";
+const PAUSED = "Notoak: sync paused";
+const OFF = "Sync is off. Your notes and the repository are unchanged.";
+const NO_GIT =
+  "Sync needs Git 2.38 or later on this computer. Your notes still work without it.";
+const NO_GH =
+  "Creating a repository needs the GitHub CLI (gh), signed in. You can connect a repository by its address instead.";
+const INSIDE =
+  "The notes folder is inside another Git repository. Choose a notes folder of its own, then set up sync.";
+const CLOUD =
+  "The notes folder looks like it is inside a cloud-drive folder. Two sync tools on one folder can damage it.";
+const REFUSED = "That is not a repository address Notoak can use.";
+const OTHER_FILES =
+  "That repository holds files that are not notes. Choose an empty repository or one that holds only notes.";
+const UNKNOWN =
+  "Notoak cannot check whether this repository is private. Your notes will be uploaded to it.";
+const PUBLIC =
+  "Sync is paused: the repository is public, so anyone could read your notes. Make it private, then run Notoak: Sync Now.";
+const NOT_NOTOAK =
+  "Sync is paused: the notes folder is in the middle of a Git operation started outside Notoak. Finish it, then run Notoak: Sync Now.";
+const REWRITTEN =
+  "Sync is paused: the repository's history was rewritten. Notoak changed nothing.";
+
+const CLOUD_PATH =
+  /[\\/](onedrive[^\\/]*|dropbox|google ?drive|my drive|icloud ?drive|mobile documents|cloudstorage)([\\/]|$)/i;
+const GITHUB =
+  /^(?:(?:https|ssh):\/\/(?:[^@/]+@)?github\.com(?::\d+)?\/|[\w.-]+@github\.com:)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i;
+
+export function createSync(
+  ui: Ui,
+  store: Store,
+  folder: () => string,
+  device: () => string | undefined,
+) {
+  let at = folder();
+  let on = false;
+  let timer: NodeJS.Timeout | undefined;
+  let every: NodeJS.Timeout | undefined;
+  let running: Promise<void> | undefined;
+  let again = false;
+  let apply = false;
+  let recheck = false;
+  // The pause whose message was shown; it is not shown again until sync gets past it.
+  let shown: string | undefined;
+  let status: string | undefined;
+
+  const saved = (): Saved =>
+    (store.get(`sync:${at}`) as Saved | undefined) ?? { on: false };
+  const keep = (change: Partial<Saved>) =>
+    store.update(`sync:${at}`, { ...saved(), ...change });
+  function show(text: string | undefined): void {
+    status = text;
+    ui.status(text);
+  }
+
+  // Takes up the state kept for the notes folder in use; when sync is on, runs now and every 5 minutes.
+  function start(): void {
+    stop();
+    at = folder();
+    on = saved().on;
+    if (!on) return;
+    every = setInterval(() => void now(), EVERY);
+    void now();
+  }
+
+  function stop(): void {
+    on = false;
+    clearTimeout(timer);
+    clearInterval(every);
+    shown = undefined;
+    show(undefined);
+  }
+
+  // A note was saved or a note file changed: one run 5 seconds after the last of them.
+  function soon(): void {
+    if (!on) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => void now(), AFTER_SAVE);
+  }
+
+  // One run at a time; a request during a run makes one more run after it.
+  function now(): Promise<void> {
+    clearTimeout(timer);
+    if (!on) return Promise.resolve();
+    if (running) {
+      again = true;
+      return running;
+    }
+    running = (async () => {
+      try {
+        do {
+          again = false;
+          await once();
+        } while (again && on);
+      } finally {
+        running = undefined;
+      }
+    })();
+    return running;
+  }
+
+  async function once(): Promise<void> {
+    const here = at;
+    const state = saved();
+    if (!state.address) return;
+    const engine = await load();
+    let visibility = state.visibility ?? "unknown";
+    if (recheck || Date.now() - (state.checked ?? 0) >= HOUR) {
+      recheck = false;
+      visibility = await visibilityOf(state.address);
+      if (!on || here !== at) return;
+      await keep({ checked: Date.now(), visibility });
+    }
+    if (!on || here !== at) return;
+    const before = status;
+    show(SYNCING);
+    const options = { visibility, apply, device: device() };
+    apply = false;
+    const result = await (state.first ? engine.firstRun : engine.run)(
+      here,
+      options,
+    );
+    if (!on || here !== at) return;
+    if (result.state === "busy") show(before);
+    else if (result.state === "offline") show(OFFLINE);
+    else if (result.state === "paused") await paused(result, state, engine);
+    else await synced(result, state, engine);
+  }
+
+  async function paused(result: Result, state: Saved, engine: Engine) {
+    const message = result.message ?? "";
+    if (state.first && /files that are not notes/.test(message)) {
+      // The repository was the wrong one: setup is undone, so the next one asks again.
+      await keep({ on: false, address: undefined, first: undefined });
+      stop();
+      void ui.message("error", OTHER_FILES);
+      return;
+    }
+    show(PAUSED);
+    const text = pauseText(result, state.address ?? "", engine.redact);
+    if (text === shown) return;
+    shown = text;
+    if (result.reason !== "many-removed") {
+      void ui.message("warning", text);
+      return;
+    }
+    void ui.message("warning", text, APPLY, KEEP).then((choice) => {
+      if (choice !== APPLY) return;
+      apply = true;
+      void now();
+    });
+  }
+
+  async function synced(result: Result, state: Saved, engine: Engine) {
+    shown = undefined;
+    show(SYNCED);
+    if (state.first) {
+      await keep({ first: false });
+      void ui.message("info", onText(state.address ?? "", engine.redact));
+    }
+    for (const { note, copy } of result.twoVersions) {
+      const text = await readFile(join(at, note), "utf8").catch(() => "");
+      const from = fromDevice(copy) ?? "another device";
+      void ui.message(
+        "info",
+        `Two versions of “${shownTitle(parse(text))}” were kept. The other one is from ${from}.`,
+      );
+    }
+  }
+
+  // Notoak: Set Up Sync. Sync turns on at the end; its first run then goes on by itself.
+  async function setUp(): Promise<void> {
+    at = folder();
+    const state = saved();
+    const engine = await load();
+    if (on) {
+      void ui.message("info", onText(state.address ?? "", engine.redact));
+      return;
+    }
+    try {
+      await engine.checkGit();
+    } catch {
+      void ui.message("error", NO_GIT);
+      return;
+    }
+    if (await insideOther(at, engine)) {
+      void ui.message("error", INSIDE);
+      return;
+    }
+    if (
+      CLOUD_PATH.test(at) &&
+      (await ui.message("warning", CLOUD, CONTINUE, CANCEL)) !== CONTINUE
+    ) {
+      return;
+    }
+    // A folder set up before keeps its address.
+    const address = state.address ?? (await choose(engine));
+    if (!address) return;
+    const isNew = !existsSync(join(at, ".git"));
+    const refused =
+      (await engine.init(at)) ?? (await engine.attach(at, address));
+    if (refused) {
+      const texts: Record<string, string> = {
+        "no-git": NO_GIT,
+        "not-notoak": INSIDE,
+      };
+      void ui.message("error", texts[refused.reason] ?? refused.message);
+      return;
+    }
+    const visibility = await visibilityOf(address);
+    const checked = Date.now();
+    if (visibility === "public") {
+      // The address is kept: once the repository is private, Sync Now sets sync up without asking.
+      await keep({ address, checked, visibility });
+      void ui.message("warning", PUBLIC);
+      return;
+    }
+    if (
+      visibility === "unknown" &&
+      (await ui.message("warning", UNKNOWN, CONTINUE, CANCEL)) !== CONTINUE
+    ) {
+      return;
+    }
+    const first = state.first !== false || isNew;
+    await keep({ on: true, address, first, checked, visibility });
+    if (!first) void ui.message("info", onText(address, engine.redact));
+    start();
+  }
+
+  // Create a repository with gh, or connect one by its address. Gives the address, or undefined.
+  async function choose(engine: Engine): Promise<string | undefined> {
+    let choice = await ui.pick([CREATE, CONNECT]);
+    if (choice === CREATE) {
+      if ((await gh(["auth", "status", "--hostname", "github.com"])).code) {
+        choice = await ui.message("error", NO_GH, CONNECT);
+      } else {
+        const name = (await ui.ask("Repository name", "notoak-notes"))?.trim();
+        if (!name) return undefined;
+        const made = await gh(["repo", "create", "--private", "--", name]);
+        const url = /https:\/\/github\.com\/\S+/.exec(made.out)?.[0];
+        if (made.code === 0 && url) return url;
+        const why = engine.redact((made.err || made.out).trim());
+        void ui.message(
+          "error",
+          `Notoak could not create the repository: ${why}`,
+        );
+        return undefined;
+      }
+    }
+    if (choice !== CONNECT) return undefined;
+    const typed = await ui.ask("Repository address", undefined, (text) =>
+      text.trim() === "" || engine.addressOk(text.trim()) ? undefined : REFUSED,
+    );
+    return typed?.trim() || undefined;
+  }
+
+  // Notoak: Sync Now. While sync is off it sets sync up; it shows a pause's message again, and asks
+  // the host for the visibility again.
+  function syncNow(): Promise<void> {
+    if (!on) return setUp();
+    shown = undefined;
+    recheck = true;
+    return now();
+  }
+
+  // Notoak: Turn Off Sync. A run under way finishes; nothing starts after it.
+  async function turnOff(): Promise<void> {
+    if (!on) return;
+    await keep({ on: false });
+    stop();
+    await running;
+    void ui.message("info", OFF);
+  }
+
+  // The status bar item's list.
+  async function menu(): Promise<void> {
+    const { address } = saved();
+    if (!on || !address) return;
+    const engine = await load();
+    const choice = await ui.pick([
+      SYNC_NOW,
+      TURN_OFF,
+      `Synced with ${engine.redact(address)}`,
+    ]);
+    if (choice === SYNC_NOW) await syncNow();
+    if (choice === TURN_OFF) await turnOff();
+  }
+
+  return {
+    start,
+    soon,
+    now,
+    setUp,
+    syncNow,
+    turnOff,
+    menu,
+    /** The run under way, if any: nothing is saved or renamed meanwhile. */
+    running: () => running,
+    dispose: () => {
+      on = false;
+      clearTimeout(timer);
+      clearInterval(every);
+    },
+  };
+}
+
+// The engine, loaded the first time sync is used.
+async function load() {
+  const [git, setup, run] = await Promise.all([
+    import("./sync/git"),
+    import("./sync/setup"),
+    import("./sync/run"),
+  ]);
+  return { ...git, ...setup, ...run };
+}
+
+function onText(address: string, redact: (text: string) => string): string {
+  return `Sync is on. Your notes sync with ${redact(address)}.`;
+}
+
+function pauseText(
+  { reason, message = "" }: Result,
+  address: string,
+  redact: (text: string) => string,
+): string {
+  switch (reason) {
+    case "no-git":
+      return NO_GIT;
+    case "public":
+      return PUBLIC;
+    case "rewritten":
+      return REWRITTEN;
+    case "sign-in":
+      return `Sync is paused: Git could not sign in to ${hostOf(address)}. Sign in with Git in a terminal, then run Notoak: Sync Now.`;
+    case "many-removed":
+      return `Sync is paused: another computer removed ${/removes (\d+)/.exec(message)?.[1] ?? "many"} notes.`;
+    case "missing":
+      return `Sync is paused: the repository at ${redact(address)} was not found.`;
+  }
+  // The engine's other "not Notoak's state" checks are about its own setup, and keep git's words.
+  if (reason === "not-notoak" && /branch|detached|in progress/.test(message)) {
+    return NOT_NOTOAK;
+  }
+  return `Sync is paused: ${message}`;
+}
+
+/** The device in a second version's file name, `<name> (from <device>).txt`. */
+export function fromDevice(path: string): string | undefined {
+  return / \(from (.+)\)(?: \d+)?\.txt$/i.exec(path)?.[1];
+}
+
+function hostOf(address: string): string {
+  const scp = /^[^@/]+@([^:/]+):/.exec(address);
+  if (scp) return scp[1]!;
+  try {
+    return new URL(address).hostname;
+  } catch {
+    return address;
+  }
+}
+
+// A folder inside another repository. Its own repository, from an earlier setup, is fine.
+async function insideOther(folder: string, engine: Engine): Promise<boolean> {
+  if (existsSync(join(folder, ".git"))) return false;
+  const args = ["rev-parse", "--show-toplevel"];
+  return (await engine.runGit(folder, args, undefined, {}, true)).code === 0;
+}
+
+// Public or private, by gh, for a GitHub address only. Anything else is "unknown", never "private".
+async function visibilityOf(address: string): Promise<Visibility> {
+  const repo = GITHUB.exec(address);
+  if (!repo) return "unknown";
+  const { code, out } = await gh([
+    "repo",
+    "view",
+    "--json",
+    "visibility",
+    "--jq",
+    ".visibility",
+    "--",
+    `github.com/${repo[1]}/${repo[2]}`,
+  ]);
+  const answer = code === 0 ? out.trim().toUpperCase() : "";
+  if (answer === "PUBLIC") return "public";
+  return answer === "PRIVATE" ? "private" : "unknown";
+}
+
+// The GitHub CLI, never through a shell and never asking anything. A missing gh gives a code too.
+function gh(
+  args: string[],
+): Promise<{ code: number; out: string; err: string }> {
+  return new Promise((resolve) => {
+    execFile(
+      "gh",
+      args,
+      {
+        timeout: 120_000,
+        windowsHide: true,
+        env: { ...process.env, GH_PROMPT_DISABLED: "1", NO_COLOR: "1" },
+      },
+      (error, out, err) => {
+        const code = !error
+          ? 0
+          : typeof error.code === "number"
+            ? error.code
+            : -1;
+        resolve({ code, out, err });
+      },
+    );
+  });
+}
