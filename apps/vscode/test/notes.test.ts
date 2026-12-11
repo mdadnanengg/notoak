@@ -14,7 +14,9 @@ import {
   listNotes,
   makeFolder,
   moveNote,
+  nameAfterTitle,
   newNotePath,
+  recentNotes,
   removeEmptyNotes,
   removeFolder,
   renameFolder,
@@ -22,6 +24,15 @@ import {
   searchNotes,
   writeNewNote,
 } from "../src/notes";
+
+// Lets a test make every rename fail.
+const fail = vi.hoisted(() => ({ rename: false }));
+vi.mock("node:fs/promises", async (actual) => {
+  const fs = await actual<typeof import("node:fs/promises")>();
+  const rename: typeof fs.rename = (from, to) =>
+    fail.rename ? Promise.reject(new Error("refused")) : fs.rename(from, to);
+  return { ...fs, rename };
+});
 
 const NAME = "20260101-090000-000.txt";
 const NEXT = "20260101-090000-001.txt";
@@ -36,7 +47,10 @@ beforeEach(async () => {
   archive = join(folder, "archive");
 });
 
-afterEach(() => rmSync(folder, { recursive: true }));
+afterEach(() => {
+  fail.rename = false;
+  rmSync(folder, { recursive: true });
+});
 
 async function put(name: string, text: string | Buffer, secondsAgo = 0) {
   const path = join(folder, name);
@@ -171,7 +185,7 @@ test("the lists follow the contract and leave out what is not a note", async () 
   const archived = await listArchived(folder);
   expect(archived.map(({ shownTitle }) => shownTitle)).toEqual(["Gone"]);
   const found = searchNotes(notes, "E\u0301TAGE");
-  expect(found.map(({ id }) => id)).toEqual(["old.txt"]);
+  expect(found.map(({ note }) => note.id)).toEqual(["old.txt"]);
 });
 
 test("a folder that does not exist has no notes", async () => {
@@ -377,5 +391,97 @@ describe("folders", () => {
     const path = await newNotePath(folder, "work/deep");
     expect(dirname(path)).toBe(join(folder, "work", "deep"));
     expect(kindAt(folder, path)).toBe("note");
+  });
+});
+
+describe("search", () => {
+  test("lists title starts, then title matches, then text matches, newest first in each", async () => {
+    await put(
+      join("work", "deep", "meeting.txt"),
+      "Meeting\n\nask who runs the standup",
+      1,
+    );
+    await put("old.txt", "Old standup", 2);
+    await put("older.txt", "Standup points", 3);
+    await put("oldest.txt", "standup again", 4);
+    await put("other.txt", "Other\n\nnothing here", 5);
+
+    const { notes } = await listNotes(folder);
+    const found = searchNotes(notes, "STAND");
+    expect(found.map(({ note, line }) => [note.id, note.folder, line])).toEqual(
+      [
+        ["older.txt", "", undefined],
+        ["oldest.txt", "", undefined],
+        ["old.txt", "", undefined],
+        ["work/deep/meeting.txt", "work/deep", "ask who runs the standup"],
+      ],
+    );
+    const all = searchNotes(notes, "").map(({ note }) => note.id);
+    expect(all).toEqual(notes.map(({ id }) => id));
+  });
+
+  test("shows the first matching line, trimmed and cut to 100 characters", async () => {
+    const long = `  ${"x".repeat(98)}😀😀 find`;
+    await put("a.txt", `A\n\nfirst\n${long}\nfind again`);
+    const { notes } = await listNotes(folder);
+    const [found] = searchNotes(notes, "find");
+    expect(found?.line).toBe(`${"x".repeat(98)}😀😀`);
+  });
+});
+
+test("recent lists the ten newest notes of all folders", async () => {
+  for (let n = 1; n <= 12; n += 1) {
+    await put(join(n % 2 ? "work" : "", `${n}.txt`), `Note ${n}`, n);
+  }
+  const { notes } = await listNotes(folder);
+  expect(recentNotes(notes).map(({ shownTitle }) => shownTitle)).toEqual(
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `Note ${n}`),
+  );
+});
+
+describe("a date-named note is named after its title", () => {
+  test("once, keeping its content", async () => {
+    await put(join("work", NAME), "Plan: today\n\ntext");
+    const named = await nameAfterTitle(join(folder, "work", NAME));
+    expect(named).toBe(join(folder, "work", "Plan today.txt"));
+    expect(await readdir(join(folder, "work"))).toEqual(["Plan today.txt"]);
+    expect(await readFile(named!, "utf8")).toBe("Plan: today\n\ntext");
+    expect(await nameAfterTitle(named!)).toBeUndefined();
+  });
+
+  test("but a file with any other name keeps it", async () => {
+    await put("plan.txt", "A new title");
+    expect(await nameAfterTitle(join(folder, "plan.txt"))).toBeUndefined();
+    expect(await readdir(folder)).toEqual(["plan.txt"]);
+  });
+
+  test("and two notes with one title end as two files", async () => {
+    await put(NAME, "Plan\n\nfirst");
+    await put(NEXT, "plan\n\nsecond");
+    await nameAfterTitle(join(folder, NAME));
+    await nameAfterTitle(join(folder, NEXT));
+    expect(await readFile(join(folder, "Plan.txt"), "utf8")).toBe(
+      "Plan\n\nfirst",
+    );
+    expect(await readFile(join(folder, "plan 2.txt"), "utf8")).toBe(
+      "plan\n\nsecond",
+    );
+  });
+
+  test("except when it is not saved, empty or keeps its date name by the rule", async () => {
+    await put(NAME, "");
+    await put(NEXT, "CON");
+    for (const name of [NAME, NEXT, "20260101-090000-002.txt"]) {
+      expect(await nameAfterTitle(join(folder, name))).toBeUndefined();
+    }
+    expect((await readdir(folder)).sort()).toEqual([NAME, NEXT]);
+  });
+
+  test("and a rename that fails leaves the file as it was", async () => {
+    await put(NAME, "Plan");
+    fail.rename = true;
+    expect(await nameAfterTitle(join(folder, NAME))).toBeUndefined();
+    expect(await readdir(folder)).toEqual([NAME]);
+    expect(await readFile(join(folder, NAME), "utf8")).toBe("Plan");
   });
 });

@@ -3,11 +3,12 @@ import {
   commands,
   Disposable,
   RelativePattern,
+  TabInputText,
   Uri,
   window,
   workspace,
 } from "vscode";
-import type { ExtensionContext } from "vscode";
+import type { ExtensionContext, Tab } from "vscode";
 
 import {
   cannotSave,
@@ -23,6 +24,7 @@ import {
   openNew,
   registerNewNotes,
   reportChange,
+  tabsOf,
   tabsWhere,
 } from "./newnote";
 import {
@@ -34,8 +36,10 @@ import {
   listNotes,
   makeFolder,
   moveNote,
+  nameAfterTitle,
   newNotePath,
   parentOf,
+  recentNotes,
   removeEmptyNotes,
   removeFolder,
   renameFolder,
@@ -51,6 +55,7 @@ const NOT_EMPTY =
   "Only an empty folder can be removed. Move or archive its notes first.";
 
 export function activate(context: ExtensionContext): void {
+  const recent = createList("notoak.recent");
   const notes = createList("notoak.notes", async (note, to) => {
     await moveTo(note, to);
     await refresh();
@@ -73,11 +78,9 @@ export function activate(context: ExtensionContext): void {
       const from = folder();
       await removeEmptyNotes(from);
       const loaded = await listNotes(from);
-      notes.show(
-        loaded.notes,
-        `No notes yet. Notes are kept in ${from}.`,
-        loaded.folders,
-      );
+      const none = `No notes yet. Notes are kept in ${from}.`;
+      recent.show(recentNotes(loaded.notes), none);
+      notes.show(loaded.notes, none, loaded.folders);
       archived.show(await listArchived(from), "No archived notes.");
     }
     loading = undefined;
@@ -118,18 +121,24 @@ export function activate(context: ExtensionContext): void {
   }
 
   context.subscriptions.push(
+    recent.view,
     notes.view,
     archived.view,
     registerNewNotes(folder),
     startAutosave(folder),
     new Disposable(() => watchers.dispose()),
     // Some folders raise no file-change events.
+    recent.view.onDidChangeVisibility(refresh),
     notes.view.onDidChangeVisibility(refresh),
     archived.view.onDidChangeVisibility(refresh),
     window.onDidChangeWindowState(refresh),
     // A row leads to the tab of a new note as long as that is open.
-    window.tabGroups.onDidChangeTabs(({ opened, closed }) => {
-      if ([...opened, ...closed].some(isNewTab)) notes.draw();
+    window.tabGroups.onDidChangeTabs(async ({ opened, closed }) => {
+      if ([...opened, ...closed].some(isNewTab)) {
+        recent.draw();
+        notes.draw();
+      }
+      if (await nameClosed(closed)) await refresh();
     }),
     workspace.onDidSaveTextDocument(async (saved) => {
       if (isNoteDocument(saved, folder())) await refresh();
@@ -177,10 +186,20 @@ async function newNote(at: string): Promise<void> {
 async function search(): Promise<void> {
   const { notes } = await listNotes(folder());
   const box = window.createQuickPick<{ label: string; note: Listed }>();
-  // The editor's own matching knows no Unicode forms, so it is given only what matches.
+  // The editor's own matching knows no Unicode forms, so it is given only what matches, in order.
+  // Its sorting is turned off by a switch outside its official API; where that is refused, the
+  // editor's own order stays.
+  try {
+    Object.assign(box, { sortByLabel: false });
+  } catch {
+    // Search still works.
+  }
+  const plain = (text: string) => text.replaceAll("$(", "\\$(");
   function show(query: string): void {
-    box.items = searchNotes(notes, query).map((note) => ({
-      label: note.shownTitle.replaceAll("$(", "\\$("),
+    box.items = searchNotes(notes, query).map(({ note, line }) => ({
+      label: plain(note.shownTitle),
+      description: note.folder === "" ? undefined : plain(note.folder),
+      detail: line === undefined ? undefined : plain(line),
       alwaysShow: true,
       note,
     }));
@@ -195,6 +214,23 @@ async function search(): Promise<void> {
   box.onDidHide(() => box.dispose());
   show("");
   box.show();
+}
+
+// Names the files of the notes whose last tab closed after their titles, by the contract's "named
+// once" rule. A note with unsaved typing is left for the next close. Gives whether a file was renamed.
+async function nameClosed(closed: readonly Tab[]): Promise<boolean> {
+  const from = folder();
+  let isRenamed = false;
+  for (const { input } of closed) {
+    if (!(input instanceof TabInputText)) continue;
+    const path = input.uri.fsPath;
+    if (kindAt(from, path) !== "note" || tabsOf(path).length > 0) continue;
+    const isTyped = workspace.textDocuments.some(
+      (open) => open.uri.fsPath === path && open.isDirty,
+    );
+    if (!isTyped && (await nameAfterTitle(path))) isRenamed = true;
+  }
+  return isRenamed;
 }
 
 // The note in the active tab, for Move to Folder… from the command list.

@@ -38,6 +38,7 @@ export interface Listed {
 }
 
 const ONE_MINUTE = 60_000;
+const RECENT = 10;
 const handedOut = new Set<string>();
 
 // A setting that is not a full path is taken from the home folder.
@@ -64,8 +65,35 @@ export async function listArchived(folder: string): Promise<Listed[]> {
   return readAll(archive, (await walk(archive)).files);
 }
 
-export function searchNotes(notes: Listed[], query: string): Listed[] {
-  return search(notes, query);
+// The notes that match, best first: the shown title starts with the query, the shown title holds it,
+// then only the text holds it, with the first such line cut to 100 characters. Each group keeps the
+// order of the list, newest first.
+export function searchNotes(
+  notes: Listed[],
+  query: string,
+): { note: Listed; line?: string }[] {
+  const wanted = comparable(query);
+  const starts: { note: Listed }[] = [];
+  const holds: { note: Listed }[] = [];
+  const inText: { note: Listed; line?: string }[] = [];
+  for (const note of search(notes, query)) {
+    const title = comparable(note.shownTitle);
+    if (title.startsWith(wanted)) starts.push({ note });
+    else if (title.includes(wanted)) holds.push({ note });
+    else {
+      const line = note.text
+        .split("\n")
+        .find((typed) => comparable(typed).includes(wanted));
+      // Counted in characters, so a character made of two UTF-16 units is never cut in half.
+      const cut = line && [...line.trim()].slice(0, 100).join("");
+      inText.push({ note, line: cut });
+    }
+  }
+  return [...starts, ...holds, ...inText];
+}
+
+export function recentNotes(notes: Listed[]): Listed[] {
+  return notes.slice(0, RECENT);
 }
 
 // No file is made until the note is saved, so the names given out are remembered.
@@ -172,13 +200,39 @@ export async function removeEmptyNotes(folder: string): Promise<void> {
   }
 }
 
-// A rename replaces a file of the same name without asking, so a taken name moves on by the
-// contract's rule. A name counts as taken when the contract or the file system says so.
+// The contract's "named once" rule: a note's file with a date name gets the name of its shown title.
+// Gives the new path, or undefined when the file keeps its name, also when anything fails, which
+// leaves the file as it was. The only place that renames a note in its own folder.
+export async function nameAfterTitle(
+  path: string,
+): Promise<string | undefined> {
+  if (timeOf(basename(path)) === undefined) return undefined;
+  try {
+    const file = await lstat(path);
+    if (!file.isFile() || !isNoteFile(basename(path), file.size)) return;
+    const note = parse(await readFile(path, "utf8"));
+    const name = isNote(note) && nameFromTitle(shownTitle(note), new Set());
+    return name ? await renameFree(path, dirname(path), name) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function move(from: string, to: string): Promise<boolean> {
   if (relative(dirname(from), to) === "") return false;
   await mkdir(to, { recursive: true });
+  await renameFree(from, to, basename(from));
+  return true;
+}
+
+// A rename replaces a file of the same name without asking, so a taken name moves on by the
+// contract's rule. A name counts as taken when the contract or the file system says so.
+async function renameFree(
+  from: string,
+  to: string,
+  name: string,
+): Promise<string> {
   const taken = new Set((await readdir(to)).map(comparable));
-  const name = basename(from);
   let free = name;
   for (
     let n = 1;
@@ -188,7 +242,7 @@ async function move(from: string, to: string): Promise<boolean> {
     free = nth(name, n);
   }
   await rename(from, join(to, free));
-  return true;
+  return join(to, free);
 }
 
 // The name tried after `name` is taken `n` times: a date name moves on one millisecond, any other
