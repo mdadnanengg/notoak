@@ -70,3 +70,7 @@ States: no folders; notes in several folders; a note two levels deep; a folder t
 - Choosing a folder for a new note in the panel.
 - Sync from the panel.
 - Restore from the panel, as in version 0.1.
+
+## Answer to tracker question 1
+
+The mod's file write makes the folders a path needs. The API types that ship with Claude Code (2.1.341) say of `$.fs.write`: "Writes a file, creating it and its directories as needed." This was not tried in a live session, and the same text was not found in Claude Code 2.1.330. The panel archives a note at its own path inside `archive`, and nothing falls back to the top of `archive`.

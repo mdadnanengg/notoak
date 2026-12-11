@@ -16,11 +16,16 @@ type Disk = {
   times: Map<string, number>;
   reads: string[];
   writes: string[];
+  // The paths written, as the panel gave them.
+  rawWrites: string[];
   store: Map<string, unknown>;
   asked: string[];
   // How many names asked for from now on are in use.
   namesInUse: number;
   failWrite: (path: string) => boolean;
+  failList: (path: string) => boolean;
+  // Every folder the panel listed.
+  listed: string[];
   duringRead?: () => Promise<void>;
   duringWrite?: () => Promise<void>;
   duringList?: () => Promise<void>;
@@ -55,10 +60,13 @@ function engine(
     times: new Map(),
     reads: [],
     writes: [],
+    rawWrites: [],
     store: new Map(),
     asked: [],
     namesInUse: 0,
     failWrite: () => false,
+    failList: () => false,
+    listed: [],
     written: (_, text) => text,
     isPlaced: true,
     isShown: false,
@@ -80,16 +88,32 @@ function engine(
   });
   on("fs.list", async (_, e) => {
     await disk.duringList?.();
-    const value = [...disk.files]
-      .filter(([path]) => parent(path) === local(e.path))
+    const at = local(e.path);
+    disk.listed.push(at);
+    if (disk.failList(at)) return { deny: "EACCES" };
+    const files = [...disk.files]
+      .filter(([path]) => parent(path) === at)
       .map(([path, text]) => ({
-        name: path.slice(parent(path).length + 1),
+        name: path.slice(at.length + 1),
         kind: "file" as const,
         size: text.length,
         mtimeMs: disk.times.get(path) ?? 0,
         isLink: false,
       }));
-    return { value };
+    // The folders on the way to deeper files.
+    const folders = new Set(
+      [...disk.files.keys()]
+        .filter((path) => path.startsWith(`${at}/`) && parent(path) !== at)
+        .map((path) => path.slice(at.length + 1).split("/")[0] ?? ""),
+    );
+    const dirs = [...folders].map((name) => ({
+      name,
+      kind: "dir" as const,
+      size: 0,
+      mtimeMs: 0,
+      isLink: false,
+    }));
+    return { value: [...dirs, ...files] };
   });
   on("fs.exists", (_, e) => {
     disk.asked.push(local(e.path));
@@ -106,6 +130,7 @@ function engine(
     const path = local(e.path);
     if (disk.failWrite(path)) return { deny: "EACCES" };
     disk.writes.push(path);
+    disk.rawWrites.push(e.path);
     disk.files.set(path, disk.written(path, e.text));
     disk.times.set(path, clock++);
     return { value: undefined };
@@ -1032,4 +1057,122 @@ test("the desktop's box is open for unsaved text, a chosen note and a failed sav
   await ui.press({ key: NOTE });
   expect(await ui.findAll({ type: "Input" })).toHaveLength(3);
   await expectFields(ui, "Old", "old text");
+});
+
+const IN_FOLDERS = {
+  [NOTE]: "Top\n\ntop text\n",
+  "work/App names.txt": "App names\n\nideas\n- Notoak\n- Oaknote\n",
+  "work/meetings/20261201-090000-000.txt": "Monday\n\nagenda\n",
+  ".git/notes.txt": "Git\n\n\n",
+  "work/.cache/notes.txt": "Cache\n\n\n",
+  "archive/old.txt": "Archived\n\n\n",
+  "ARCHIVE/older.txt": "Archived too\n\n\n",
+  "notes/archive/kept.txt": "Kept\n\n\n",
+};
+
+test("notes of every note folder are listed newest first with their folder", async ($, on) => {
+  const disk = engine(on, IN_FOLDERS);
+  const ui = await open($);
+  expect(await titles(ui)).toEqual(["Kept", "Monday", "App names", "Top"]);
+  const texts = (await ui.findAll({ type: "Text" })).map(({ text }) => text);
+  expect(texts.slice(-12)).toEqual([
+    "Kept",
+    "notes/archive",
+    "Monday",
+    "work/meetings",
+    "agenda",
+    "App names",
+    "work",
+    "ideas",
+    "- Notoak",
+    "- Oaknote",
+    "Top",
+    "top text",
+  ]);
+  for (const folder of [".git", "work/.cache", "archive", "ARCHIVE"]) {
+    expect(disk.listed).not.toContain(`${FOLDER}/${folder}`);
+  }
+  expect(disk.reads.every((path) => !path.includes("/."))).toBe(true);
+});
+
+test("search finds a note in a sub-folder", async ($, on) => {
+  engine(on, IN_FOLDERS);
+  const ui = await open($);
+  await type(ui, "Search notes", "oaknote");
+  expect(await titles(ui)).toEqual(["App names"]);
+});
+
+test("an edit of a note in a sub-folder is written where it is", async ($, on) => {
+  const disk = engine(on, IN_FOLDERS);
+  const ui = await open($);
+  await ui.press({ key: "work/App names.txt" });
+  await expectFields(ui, "App names", "ideas\n- Notoak\n- Oaknote");
+  await enter(ui, "Text", "ideas");
+  expect(disk.writes).toEqual([`${FOLDER}/work/App names.txt`]);
+  expect(disk.files.get(`${FOLDER}/work/App names.txt`)).toBe(
+    "App names\n\nideas\n",
+  );
+});
+
+test("a new note goes to the top folder", async ($, on) => {
+  const disk = engine(on, IN_FOLDERS);
+  const ui = await open($);
+  await enter(ui, "Title", "New");
+  expect(disk.writes).toHaveLength(1);
+  expect(disk.writes[0]).toMatch(NEW_NAME);
+});
+
+test("archive of a note in a sub-folder keeps its path inside archive", async ($, on) => {
+  const disk = engine(on, {
+    ...IN_FOLDERS,
+    "archive/work/meetings/20261201-090000-000.txt": "Earlier\n\n\n",
+  });
+  const ui = await open($);
+  await ui.press({ key: "work/App names.txt Archive" });
+  await ui.press({ key: "work/meetings/20261201-090000-000.txt Archive" });
+  expect(disk.writes).toEqual([
+    `${FOLDER}/archive/work/App names.txt`,
+    `${FOLDER}/work/App names.txt`,
+    `${FOLDER}/archive/work/meetings/20261201-090000-001.txt`,
+    `${FOLDER}/work/meetings/20261201-090000-000.txt`,
+  ]);
+  expect(disk.files.get(`${FOLDER}/archive/work/App names.txt`)).toBe(
+    IN_FOLDERS["work/App names.txt"],
+  );
+  expect(disk.files.get(`${FOLDER}/work/App names.txt`)).toBe("");
+  expect(await titles(ui)).toEqual(["Kept", "Top"]);
+});
+
+test("archive gives a title name that is taken a number", async ($, on) => {
+  const disk = engine(on, {
+    "work/App names.txt": "App names\n\nnew\n",
+    "archive/work/App names.txt": "App names\n\nold\n",
+    "archive/work/App names 2.txt": "App names\n\nolder\n",
+  });
+  const ui = await open($);
+  await ui.press({ key: "work/App names.txt Archive" });
+  expect(disk.files.get(`${FOLDER}/archive/work/App names 3.txt`)).toBe(
+    "App names\n\nnew\n",
+  );
+  expect(disk.files.get(`${FOLDER}/archive/work/App names.txt`)).toBe(
+    "App names\n\nold\n",
+  );
+});
+
+test("a folder that cannot be listed is skipped", async ($, on) => {
+  const disk = engine(on, IN_FOLDERS);
+  disk.failList = (path) => path === `${FOLDER}/work`;
+  const ui = await open($);
+  expect(await titles(ui)).toEqual(["Kept", "Top"]);
+});
+
+test("on Windows a note in a sub-folder is read and archived with backslashes", async ($, on) => {
+  const disk = engine(on, IN_FOLDERS, { USERPROFILE: "C:\\home\\me" });
+  const ui = await open($, "terminal", "C:\\");
+  await ui.press({ key: "work/App names.txt Archive" });
+  expect(disk.rawWrites).toEqual([
+    "C:\\home\\me\\Notoak\\archive\\work\\App names.txt",
+    "C:\\home\\me\\Notoak\\work\\App names.txt",
+  ]);
+  expect(disk.files.get(`${FOLDER}/work/App names.txt`)).toBe("");
 });

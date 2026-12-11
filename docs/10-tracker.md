@@ -137,7 +137,7 @@ Each is answered in a comment on the issue named, before that issue's pull reque
 
 | # | Question | Issue |
 |---|---|---|
-| 1 | Does the mod's file write create missing parent folders? If not, the panel archives into the top of `archive`. | #26 |
+| 1 | Does the mod's file write create missing parent folders? If not, the panel archives into the top of `archive`. **Answer:** yes, as far as the documentation goes: the API types shipped with Claude Code 2.1.341 say `$.fs.write` creates the file "and its directories as needed". Not tried in a live session, and the text was not found in 2.1.330. | #26 |
 | 2 | Is dragging a row onto a folder available in a tree view in Cursor, at the VS Code version it is built on? | #25 |
 | 3 | Does a closed tab's event carry the address of both a plain file tab and a new note's first tab? | #27 |
 | 4 | On Git 2.38 itself, does `git merge-tree --write-tree` report the clashing files in the form the engine reads? If not, the stated lowest version is the lowest one tested. | #28 |
