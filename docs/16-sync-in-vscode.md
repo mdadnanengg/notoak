@@ -41,6 +41,25 @@ On a second computer the same command with Connect joins the notes already there
 
 **Sync off means off.** Until Set Up Sync has finished, and after Turn Off Sync, the extension starts no `git` and no `gh` process and the sync code is not loaded.
 
+## As built
+
+Decided while building, for #30 and later parts:
+
+- **Files:** `apps/vscode/src/syncui.ts` holds setup, timing, the status bar text and the messages. It imports nothing from `vscode`: `extension.ts` gives it the status bar item, the messages, the quick pick, the input box and the extension's global state, so it is tested without VS Code. It loads the engine with `import()` only from Set Up Sync on, or while sync is on; the bundle keeps the engine's code unrun until then.
+- **gh** is started like git, with `execFile` and a list of arguments, never through a shell, with its prompts turned off. The visibility is asked as `gh repo view --json visibility --jq .visibility -- github.com/<owner>/<name>`, for a `github.com` address only. `PUBLIC` pauses, `PRIVATE` is private, and anything else, a failure or a missing `gh` included, is "cannot check". Create is `gh auth status --hostname github.com`, then `gh repo create --private -- <name>`; the address is the `https://github.com/...` line gh prints.
+- **Kept per notes folder** in the extension's global state, under `sync:<folder>`: whether sync is on, the address, whether the first run still has to finish, and the last visibility answer with its time. Nothing is kept in the notes folder.
+- **First run** (owner's decision): when it cannot finish at setup (sign-in, offline, repository missing), sync is on anyway and shows the pause or offline state; every trigger runs the first run again until it ends synced, and "Sync is on…" is shown then. A repository that holds other files undoes the setup and forgets the address, so the next setup asks again.
+- **Sync Now while sync is off** runs Set Up Sync (owner's decision). A folder that has an address, after Turn Off Sync or after setup stopped at a public repository, is set up again without asking for it. Turn Off Sync while off does nothing.
+- **Create failed** is a new string, added to the table above (owner's decision).
+- **Visibility after setup** is asked again when the last answer is an hour old, and on every Sync Now, so a repository made private continues at once.
+- **A pause's message** is shown once; it shows again only after Sync Now or after sync has got past it. "Many notes removed" reads the count from the engine's message. The engine's other "not Notoak's state" refusals (no address, no `.git`) show its own words after "Sync is paused:".
+- **While a run is going**, Notoak's own saves wait until it ends, and no closed note's file is renamed. A save by hand (Ctrl+S) is not held: the engine's own check stops its write for a note changed after its commit, which leaves only the instant between that check and git's write.
+- **A run that writes notes** is seen by the file watcher like any change, so one more run follows it 5 seconds later; that run finds nothing to do and ends after one fetch.
+- **The address** is kept as it was typed, in the extension's global state and in the repository's own git settings, and shown only with any user part removed.
+- **Start-up:** the extension now also starts with VS Code (`onStartupFinished`), so the start-up run and the triggers work before the side bar is opened. While sync is off this only draws the lists.
+- **Second versions** show `from <device>` in the lists, read from the file name `<name> (from <device>).txt`, after the folder in the flat lists.
+- **Not tried by hand** while building: nothing in this part was tried in VS Code; the tests run the code without it. Create was tested only against a stub of `gh`; no repository was created.
+
 ## Scope
 
 - `apps/vscode/src/extension.ts`, a new `apps/vscode/src/syncui.ts` for setup, timing and the status bar item, `tree.ts` for the `from <device>` text, `apps/vscode/package.json` (three commands, one setting), and tests.
@@ -75,6 +94,7 @@ On a second computer the same command with Connect joins the notes already there
 | Cloud-drive folder | The notes folder looks like it is inside a cloud-drive folder. Two sync tools on one folder can damage it. · Continue · Cancel |
 | Address refused | That is not a repository address Notoak can use. |
 | Repository holds other files | That repository holds files that are not notes. Choose an empty repository or one that holds only notes. |
+| Create failed | Notoak could not create the repository: <gh's message> |
 | Cannot check visibility | Notoak cannot check whether this repository is private. Your notes will be uploaded to it. · Continue · Cancel |
 | Paused: public | Sync is paused: the repository is public, so anyone could read your notes. Make it private, then run Notoak: Sync Now. |
 | Paused: sign-in | Sync is paused: Git could not sign in to <host>. Sign in with Git in a terminal, then run Notoak: Sync Now. |

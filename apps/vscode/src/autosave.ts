@@ -17,6 +17,13 @@ import { NEW, tabsOf } from "./newnote";
 import { kindAt } from "./notes";
 
 const AFTER_TYPING = 1000;
+// While a sync run may write notes, Notoak saves none (docs/16-sync-in-vscode.md).
+let syncRun: () => Promise<void> | undefined = () => undefined;
+
+export function holdSavesDuring(run: () => Promise<void> | undefined): void {
+  syncRun = run;
+}
+
 // Notes saved without their final line ending, because the cursor was where it goes.
 const unfinished = new Set<TextDocument>();
 
@@ -80,6 +87,7 @@ export async function save(
   document: TextDocument,
   folder: string,
 ): Promise<void> {
+  for (let run = syncRun(); run; run = syncRun()) await run;
   if (document.isClosed || !document.isDirty) return;
   if (!isNote(parse(document.getText()))) return;
   if (await document.save()) return;

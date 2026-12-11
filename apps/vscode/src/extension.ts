@@ -3,6 +3,7 @@ import {
   commands,
   Disposable,
   RelativePattern,
+  StatusBarAlignment,
   TabInputText,
   Uri,
   window,
@@ -13,6 +14,7 @@ import type { ExtensionContext, Tab } from "vscode";
 import {
   cannotSave,
   forget,
+  holdSavesDuring,
   isNoteDocument,
   save,
   startAutosave,
@@ -47,6 +49,7 @@ import {
   searchNotes,
 } from "./notes";
 import type { Listed } from "./notes";
+import { createSync } from "./syncui";
 import { createList } from "./tree";
 
 const NOT_ALLOWED = "That name cannot be used for a folder.";
@@ -63,6 +66,32 @@ export function activate(context: ExtensionContext): void {
   const archived = createList("notoak.archived");
   let loading: Promise<void> | undefined;
   let isStale = false;
+  const item = window.createStatusBarItem(StatusBarAlignment.Left);
+  item.command = "notoak.syncMenu";
+  const sync = createSync(
+    {
+      status: (text) => {
+        item.text = text ?? "";
+        if (text) item.show();
+        else item.hide();
+      },
+      message: (kind, text, ...buttons) =>
+        kind === "info"
+          ? window.showInformationMessage(text, ...buttons)
+          : kind === "warning"
+            ? window.showWarningMessage(text, ...buttons)
+            : window.showErrorMessage(text, ...buttons),
+      pick: (items) => window.showQuickPick(items),
+      ask: (placeHolder, value, validateInput) =>
+        window.showInputBox({ placeHolder, value, validateInput }),
+    },
+    context.globalState,
+    folder,
+    () =>
+      workspace.getConfiguration("notoak").get("sync.deviceName", "").trim() ||
+      undefined,
+  );
+  holdSavesDuring(sync.running);
   let watchers = watch();
 
   // One load at a time; a request made meanwhile loads once more.
@@ -102,13 +131,18 @@ export function activate(context: ExtensionContext): void {
       if (!isWatched(uri)) return;
       // The report comes back here under the address of the new note's tab.
       reportChange(uri);
+      sync.soon();
       void refresh();
     };
     return Disposable.from(
       watcher,
       watcher.onDidCreate(onChange),
       watcher.onDidChange(onChange),
-      watcher.onDidDelete((uri) => isWatched(uri) && refresh()),
+      watcher.onDidDelete((uri) => {
+        if (!isWatched(uri)) return;
+        sync.soon();
+        void refresh();
+      }),
     );
   }
 
@@ -132,26 +166,37 @@ export function activate(context: ExtensionContext): void {
     notes.view.onDidChangeVisibility(refresh),
     archived.view.onDidChangeVisibility(refresh),
     window.onDidChangeWindowState(refresh),
+    window.onDidChangeWindowState(({ focused }) => focused && sync.now()),
     // A row leads to the tab of a new note as long as that is open.
     window.tabGroups.onDidChangeTabs(async ({ opened, closed }) => {
       if ([...opened, ...closed].some(isNewTab)) {
         recent.draw();
         notes.draw();
       }
-      if (await nameClosed(closed)) await refresh();
+      // No file is renamed while a sync run may write; it is named on its next close.
+      if (!sync.running() && (await nameClosed(closed))) await refresh();
     }),
     workspace.onDidSaveTextDocument(async (saved) => {
-      if (isNoteDocument(saved, folder())) await refresh();
+      if (!isNoteDocument(saved, folder())) return;
+      sync.soon();
+      await refresh();
     }),
     workspace.onDidChangeConfiguration(async (change) => {
       if (!change.affectsConfiguration("notoak.folder")) return;
       watchers.dispose();
       watchers = watch();
+      sync.start();
       await refresh();
     }),
     commands.registerCommand("notoak.new", () => newNote("")),
     commands.registerCommand("notoak.search", search),
     commands.registerCommand("notoak.refresh", refresh),
+    commands.registerCommand("notoak.setUpSync", sync.setUp),
+    commands.registerCommand("notoak.syncNow", sync.syncNow),
+    commands.registerCommand("notoak.turnOffSync", sync.turnOff),
+    commands.registerCommand("notoak.syncMenu", sync.menu),
+    item,
+    new Disposable(sync.dispose),
     command("notoak.newInFolder", (at) => newNote(folderIn(at))),
     command("notoak.newFolder", (at) => newFolder(folderIn(at))),
     command("notoak.renameFolder", (at) => rename(folderIn(at))),
@@ -167,6 +212,7 @@ export function activate(context: ExtensionContext): void {
       if (note) await letGo(note as Listed, restoreNote, "Note restored");
     }),
   );
+  sync.start();
   void refresh();
 }
 
