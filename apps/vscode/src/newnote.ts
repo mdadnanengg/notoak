@@ -15,7 +15,7 @@ import {
 import type { FileChangeEvent, FileSystemProvider, Tab } from "vscode";
 
 import { timeOf } from "./format";
-import { isInFolder, writeNewNote } from "./notes";
+import { kindAt, writeNewNote } from "./notes";
 
 // The tab of a new note has an address of this kind. The editor reads and writes it through the
 // functions below, so the note needs no file until it is saved.
@@ -99,11 +99,16 @@ export function isNewTab({ input }: Tab): boolean {
 
 export function tabsOf(path: string): Tab[] {
   const { fsPath } = Uri.file(path);
+  return tabsWhere((open) => open === fsPath);
+}
+
+// The text tabs whose file path `isWanted` picks.
+export function tabsWhere(isWanted: (fsPath: string) => boolean): Tab[] {
   return window.tabGroups.all
     .flatMap((group) => group.tabs)
     .filter(
       ({ input }) =>
-        input instanceof TabInputText && input.uri.fsPath === fsPath,
+        input instanceof TabInputText && isWanted(input.uri.fsPath),
     );
 }
 
@@ -124,10 +129,11 @@ function codeOf(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException).code;
 }
 
-// Notoak opens such an address only in the notes folder. A note begun before the folder setting
-// changed stays reachable while its tab is open, so its text can still be saved where it was begun.
+// Notoak opens such an address only for a note in a note folder. A note begun before the folder
+// setting changed stays reachable while its tab is open, so its text can still be saved where it was
+// begun.
 function refuseOutside(path: string): void {
-  if (isInFolder(folder(), path)) return;
+  if (kindAt(folder(), path) === "note") return;
   const isBegun = timeOf(basename(path)) !== undefined;
   if (!isBegun || !tabsOf(path).some(isNewTab)) refuse();
 }

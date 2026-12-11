@@ -86,6 +86,30 @@
         "command": "notoak.restore",
         "title": "Restore",
         "icon": "$(discard)"
+      },
+      {
+        "command": "notoak.newFolder",
+        "title": "New Folder",
+        "category": "Notoak",
+        "icon": "$(new-folder)"
+      },
+      {
+        "command": "notoak.move",
+        "title": "Move to Folder…",
+        "category": "Notoak"
+      },
+      {
+        "command": "notoak.newInFolder",
+        "title": "New Note",
+        "icon": "$(add)"
+      },
+      {
+        "command": "notoak.renameFolder",
+        "title": "Rename Folder"
+      },
+      {
+        "command": "notoak.removeFolder",
+        "title": "Remove Folder"
       }
     ],
     "menus": {
@@ -96,26 +120,66 @@
           "group": "navigation@1"
         },
         {
-          "command": "notoak.search",
+          "command": "notoak.newFolder",
           "when": "view == notoak.notes",
           "group": "navigation@2"
         },
         {
-          "command": "notoak.refresh",
+          "command": "notoak.search",
           "when": "view == notoak.notes",
           "group": "navigation@3"
+        },
+        {
+          "command": "notoak.refresh",
+          "when": "view == notoak.notes",
+          "group": "navigation@4"
         }
       ],
       "view/item/context": [
         {
           "command": "notoak.archive",
-          "when": "view == notoak.notes",
+          "when": "view == notoak.notes && viewItem == note",
           "group": "inline"
+        },
+        {
+          "command": "notoak.move",
+          "when": "view == notoak.notes && viewItem == note",
+          "group": "1_note@1"
         },
         {
           "command": "notoak.restore",
           "when": "view == notoak.archived",
           "group": "inline"
+        },
+        {
+          "command": "notoak.newInFolder",
+          "when": "view == notoak.notes && viewItem == folder",
+          "group": "inline@1"
+        },
+        {
+          "command": "notoak.newFolder",
+          "when": "view == notoak.notes && viewItem == folder",
+          "group": "inline@2"
+        },
+        {
+          "command": "notoak.newInFolder",
+          "when": "view == notoak.notes && viewItem == folder",
+          "group": "1_new@1"
+        },
+        {
+          "command": "notoak.newFolder",
+          "when": "view == notoak.notes && viewItem == folder",
+          "group": "1_new@2"
+        },
+        {
+          "command": "notoak.renameFolder",
+          "when": "view == notoak.notes && viewItem == folder",
+          "group": "2_folder@1"
+        },
+        {
+          "command": "notoak.removeFolder",
+          "when": "view == notoak.notes && viewItem == folder",
+          "group": "2_folder@2"
         }
       ],
       "commandPalette": [
@@ -125,6 +189,22 @@
         },
         {
           "command": "notoak.restore",
+          "when": "false"
+        },
+        {
+          "command": "notoak.move",
+          "when": "resourceExtname == .txt"
+        },
+        {
+          "command": "notoak.newInFolder",
+          "when": "false"
+        },
+        {
+          "command": "notoak.renameFolder",
+          "when": "false"
+        },
+        {
+          "command": "notoak.removeFolder",
           "when": "false"
         }
       ]

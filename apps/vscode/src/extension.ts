@@ -1,3 +1,4 @@
+import { isAbsolute, join, relative, sep } from "node:path";
 import {
   commands,
   Disposable,
@@ -6,7 +7,7 @@ import {
   window,
   workspace,
 } from "vscode";
-import type { ExtensionContext, TextDocument } from "vscode";
+import type { ExtensionContext } from "vscode";
 
 import {
   cannotSave,
@@ -22,24 +23,38 @@ import {
   openNew,
   registerNewNotes,
   reportChange,
-  tabsOf,
+  tabsWhere,
 } from "./newnote";
 import {
   archiveNote,
-  archiveOf,
   folderFor,
+  folderNameProblem,
+  kindAt,
   listArchived,
   listNotes,
+  makeFolder,
+  moveNote,
   newNotePath,
+  parentOf,
   removeEmptyNotes,
+  removeFolder,
+  renameFolder,
   restoreNote,
   searchNotes,
 } from "./notes";
 import type { Listed } from "./notes";
 import { createList } from "./tree";
 
+const NOT_ALLOWED = "That name cannot be used for a folder.";
+const TAKEN = "A folder with that name is already there.";
+const NOT_EMPTY =
+  "Only an empty folder can be removed. Move or archive its notes first.";
+
 export function activate(context: ExtensionContext): void {
-  const notes = createList("notoak.notes");
+  const notes = createList("notoak.notes", async (note, to) => {
+    await moveTo(note, to);
+    await refresh();
+  });
   const archived = createList("notoak.archived");
   let loading: Promise<void> | undefined;
   let isStale = false;
@@ -57,34 +72,49 @@ export function activate(context: ExtensionContext): void {
       isStale = false;
       const from = folder();
       await removeEmptyNotes(from);
+      const loaded = await listNotes(from);
       notes.show(
-        await listNotes(from),
+        loaded.notes,
         `No notes yet. Notes are kept in ${from}.`,
+        loaded.folders,
       );
       archived.show(await listArchived(from), "No archived notes.");
     }
     loading = undefined;
   }
 
+  // Everything under the notes folder, `archive` too, but not inside a dot folder such as `.git`.
   function watch(): Disposable {
-    const parts = [folder(), archiveOf(folder())].flatMap((path) => {
-      const watcher = workspace.createFileSystemWatcher(
-        new RelativePattern(Uri.file(path), "*.txt"),
-      );
-      const onChange = (uri: Uri) => {
-        // The report comes back here under the address of the new note's tab.
-        if (uri.scheme !== "file") return;
-        reportChange(uri);
-        void refresh();
-      };
-      return [
-        watcher,
-        watcher.onDidCreate(onChange),
-        watcher.onDidChange(onChange),
-        watcher.onDidDelete(refresh),
-      ];
+    const from = folder();
+    const watcher = workspace.createFileSystemWatcher(
+      new RelativePattern(Uri.file(from), "**"),
+    );
+    const isWatched = (uri: Uri) =>
+      uri.scheme === "file" &&
+      !relative(from, uri.fsPath)
+        .split(sep)
+        .slice(0, -1)
+        .some((part) => part.startsWith("."));
+    const onChange = (uri: Uri) => {
+      if (!isWatched(uri)) return;
+      // The report comes back here under the address of the new note's tab.
+      reportChange(uri);
+      void refresh();
+    };
+    return Disposable.from(
+      watcher,
+      watcher.onDidCreate(onChange),
+      watcher.onDidChange(onChange),
+      watcher.onDidDelete((uri) => isWatched(uri) && refresh()),
+    );
+  }
+
+  // Each command ends by drawing the lists again, also when it did nothing.
+  function command(name: string, run: (row?: unknown) => Promise<unknown>) {
+    return commands.registerCommand(name, async (row?: unknown) => {
+      await run(row);
+      await refresh();
     });
-    return Disposable.from(...parts);
   }
 
   context.subscriptions.push(
@@ -110,16 +140,22 @@ export function activate(context: ExtensionContext): void {
       watchers = watch();
       await refresh();
     }),
-    commands.registerCommand("notoak.new", newNote),
+    commands.registerCommand("notoak.new", () => newNote("")),
     commands.registerCommand("notoak.search", search),
     commands.registerCommand("notoak.refresh", refresh),
-    commands.registerCommand("notoak.archive", async (note?: Listed) => {
-      if (note) await moveNote(note, archiveNote, "Note archived");
-      await refresh();
+    command("notoak.newInFolder", (at) => newNote(folderIn(at))),
+    command("notoak.newFolder", (at) => newFolder(folderIn(at))),
+    command("notoak.renameFolder", (at) => rename(folderIn(at))),
+    command("notoak.removeFolder", (at) => remove(folderIn(at))),
+    command("notoak.move", async (note) => {
+      const moved = (note as Listed | undefined) ?? activeNote();
+      if (moved) await moveTo(moved, await pickFolder());
     }),
-    commands.registerCommand("notoak.restore", async (note?: Listed) => {
-      if (note) await moveNote(note, restoreNote, "Note restored");
-      await refresh();
+    command("notoak.archive", async (note) => {
+      if (note) await letGo(note as Listed, archiveNote, "Note archived");
+    }),
+    command("notoak.restore", async (note) => {
+      if (note) await letGo(note as Listed, restoreNote, "Note restored");
     }),
   );
   void refresh();
@@ -129,12 +165,17 @@ function folder(): string {
   return folderFor(workspace.getConfiguration("notoak").get("folder", ""));
 }
 
-async function newNote(): Promise<void> {
-  await openNew(await newNotePath(folder()));
+// A folder row gives its path; the title bar and the command list give nothing: the top folder.
+function folderIn(row: unknown): string {
+  return typeof row === "string" ? row : "";
+}
+
+async function newNote(at: string): Promise<void> {
+  await openNew(await newNotePath(folder(), at));
 }
 
 async function search(): Promise<void> {
-  const notes = await listNotes(folder());
+  const { notes } = await listNotes(folder());
   const box = window.createQuickPick<{ label: string; note: Listed }>();
   // The editor's own matching knows no Unicode forms, so it is given only what matches.
   function show(query: string): void {
@@ -156,30 +197,135 @@ async function search(): Promise<void> {
   box.show();
 }
 
-async function moveNote(
+// The note in the active tab, for Move to Folder… from the command list.
+function activeNote(): Listed | undefined {
+  const document = window.activeTextEditor?.document;
+  const from = folder();
+  if (!document || !isNoteDocument(document, from)) return undefined;
+  const path = document.uri.fsPath;
+  if (kindAt(from, path) !== "note") return undefined;
+  const id = relative(from, path).split(sep).join("/");
+  return {
+    id,
+    path,
+    folder: parentOf(id),
+    shownTitle: "",
+    title: "",
+    text: "",
+  };
+}
+
+// Gives the chosen folder, or undefined when the box is closed.
+async function pickFolder(): Promise<string | undefined> {
+  const { folders } = await listNotes(folder());
+  const chosen = await window.showQuickPick(
+    [
+      { label: "Notes (top folder)", folder: "" },
+      ...folders
+        .sort((a, b) => (a.toLowerCase() < b.toLowerCase() ? -1 : 1))
+        .map((at) => ({ label: at, folder: at })),
+    ],
+    { placeHolder: "Move to folder" },
+  );
+  return chosen?.folder;
+}
+
+async function moveTo(note: Listed, to: string | undefined): Promise<void> {
+  if (to === undefined || to === note.folder) return;
+  await letGo(note, (from, id) => moveNote(from, id, to), "Note moved");
+}
+
+// Moves a note's file. An open note is saved first, and its tab is closed afterwards.
+async function letGo(
   note: Listed,
-  move: (folder: string, id: string) => Promise<void>,
+  move: (folder: string, id: string) => Promise<boolean>,
   done: string,
 ): Promise<void> {
-  const from = folder();
   const { fsPath } = Uri.file(note.path);
-  const isThis = ({ uri }: TextDocument) =>
-    uri.fsPath === fsPath && (uri.scheme === "file" || uri.scheme === NEW);
-  for (const open of workspace.textDocuments.filter(isThis)) {
-    await save(open, from);
-    if (open.isDirty) {
-      await window.showTextDocument(open);
-      return;
-    }
-    forget(open);
-  }
+  const isThis = (path: string) => path === fsPath;
+  if (!(await saveFirst(isThis))) return;
   try {
-    await move(from, note.id);
+    if (!(await move(folder(), note.id))) return;
   } catch {
-    void window.showErrorMessage(cannotSave(from));
+    void window.showErrorMessage(cannotSave(folder()));
     return;
   }
   // Typing in a tab left open would make the old file again.
-  await window.tabGroups.close(tabsOf(note.path));
+  await window.tabGroups.close(tabsWhere(isThis));
   void window.showInformationMessage(done);
+}
+
+// Saves the open notes whose paths `isMoved` picks. When one keeps unsaved typing, it is shown and
+// nothing may move.
+async function saveFirst(isMoved: (path: string) => boolean): Promise<boolean> {
+  const from = folder();
+  for (const open of workspace.textDocuments) {
+    const { uri } = open;
+    if (uri.scheme !== "file" && uri.scheme !== NEW) continue;
+    if (!isMoved(uri.fsPath)) continue;
+    await save(open, from);
+    if (open.isDirty) {
+      await window.showTextDocument(open);
+      return false;
+    }
+    forget(open);
+  }
+  return true;
+}
+
+async function newFolder(at: string): Promise<void> {
+  const name = await askName(at);
+  if (!name) return;
+  try {
+    await makeFolder(folder(), at, name);
+  } catch {
+    void window.showErrorMessage(cannotSave(folder()));
+  }
+}
+
+async function rename(path: string): Promise<void> {
+  if (path === "") return;
+  const own = path.slice(path.lastIndexOf("/") + 1);
+  const name = await askName(parentOf(path), own);
+  if (!name || name === own) return;
+  const inside = join(folder(), path);
+  const isInside = (open: string) => {
+    const from = relative(inside, open);
+    return from !== "" && !isAbsolute(from) && !/^\.\.([\\/]|$)/.test(from);
+  };
+  if (!(await saveFirst(isInside))) return;
+  try {
+    await renameFolder(folder(), path, name);
+  } catch {
+    void window.showErrorMessage(cannotSave(folder()));
+    return;
+  }
+  await window.tabGroups.close(tabsWhere(isInside));
+}
+
+async function remove(path: string): Promise<void> {
+  if (path === "") return;
+  try {
+    await removeFolder(folder(), path);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") return;
+    const isFull = code === "ENOTEMPTY" || code === "EEXIST";
+    void window.showErrorMessage(isFull ? NOT_EMPTY : cannotSave(folder()));
+  }
+}
+
+// Asks for a folder name inside `at`. Gives undefined when the box is closed or left empty.
+async function askName(at: string, own?: string): Promise<string | undefined> {
+  const name = await window.showInputBox({
+    value: own,
+    placeHolder: "Folder name",
+    validateInput: async (typed) => {
+      if (typed.trim() === "") return undefined;
+      const problem = await folderNameProblem(folder(), at, typed.trim(), own);
+      if (problem === "not allowed") return NOT_ALLOWED;
+      return problem === "taken" ? TAKEN : undefined;
+    },
+  });
+  return name?.trim() || undefined;
 }
