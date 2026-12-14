@@ -193,16 +193,23 @@ export function createSync(
 
   // Asks for the visibility again and keeps the answer for this folder's address, also when sync was
   // turned off or the folder changed meanwhile. After a public answer only a private one ends the
-  // pause: a check that failed says nothing new.
+  // pause: a check that failed says nothing new. A folder with no address yet gets this one only with
+  // a public answer, so a setup that goes no further still leaves that answer for the next.
   async function check(of: string, address: string): Promise<Visibility> {
     let visibility = await visibilityOf(address);
-    const last = saved(of);
-    if (last.address !== address) return visibility;
-    if (visibility === "unknown" && last.visibility === "public") {
+    if (visibility === "unknown" && isPublic(of, address)) {
       visibility = "public";
     }
-    await keep({ checked: Date.now(), visibility }, of);
+    const known = saved(of).address;
+    if (known === address || (!known && visibility === "public")) {
+      await keep({ address, checked: Date.now(), visibility }, of);
+    }
     return visibility;
+  }
+
+  function isPublic(of: string, address: string): boolean {
+    const last = saved(of);
+    return last.address === address && last.visibility === "public";
   }
 
   async function paused(result: Result, state: Saved, engine: Engine) {
@@ -302,8 +309,13 @@ export function createSync(
     ) {
       return;
     }
-    // A newer setup may have found the repository public while this question was open.
+    // While this question was open, a newer setup may have gone on, or an older check may have found
+    // the repository public.
     if (mine !== setups) return;
+    if (isPublic(here, address)) {
+      void ui.message("warning", PUBLIC);
+      return;
+    }
     const first = state.first !== false || isNew;
     await keep({ on: true, address, first, checked, visibility });
     if (!first) void ui.message("info", onText(address, engine.redact));
