@@ -482,6 +482,8 @@ describe("setup", () => {
     ]) {
       expect(await attach(nowhere, address)).toMatchObject({ reason: "other" });
     }
+    const token = "https://made-up-token@example.com/x";
+    expect((await attach(nowhere, token))?.message).toMatch(/^Remove the name/);
     expect(git(path, "config", "remote.origin.url")).toBe(
       "git@example.com:me/notes.git",
     );

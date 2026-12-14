@@ -7,8 +7,10 @@ import {
   addressOk,
   checkGit,
   gitIn,
+  hasSignIn,
   redact,
   runGit,
+  SIGN_IN,
   Stop,
   type Reason,
 } from "./git";
@@ -49,8 +51,9 @@ export function attach(
   if (!addressOk(address)) {
     return Promise.resolve({
       reason: "other",
-      message:
-        "Use an https://, ssh:// or user@host:path address, without a password.",
+      message: hasSignIn(address)
+        ? SIGN_IN
+        : "Use an https://, ssh:// or user@host:path address, without a password.",
     });
   }
   return refusal(async () => {
