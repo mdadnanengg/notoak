@@ -148,7 +148,17 @@ export function redact(text: string): string {
   return text.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]*@/gi, "$1");
 }
 
-// A repository address: https://, ssh:// or user@host:path, with no password in it. Anything else,
+export const SIGN_IN =
+  "Remove the name or token before the @ from the address, and sign in with Git instead. Notoak does not store sign-in details.";
+
+// Whether an https:// address has a name, password or token in it. Git would keep it in the
+// repository's settings as plain text, so it is refused; with ssh the user is no secret. Any "@"
+// counts: git and the URL class disagree on where the host starts after a "\" or a "/" in a password.
+export function hasSignIn(address: string): boolean {
+  return /^https:.*@/i.test(address);
+}
+
+// A repository address: https://, ssh:// or user@host:path, with no sign-in in it. Anything else,
 // such as a transport that runs a command or an address git could read as an option, is refused.
 export function addressOk(address: string): boolean {
   if (address.startsWith("-") || /[\s\p{Cc}]/u.test(address)) return false;
@@ -165,7 +175,8 @@ export function addressOk(address: string): boolean {
     url.hostname !== "" &&
     !url.hostname.startsWith("-") &&
     !url.username.startsWith("-") &&
-    url.password === ""
+    url.password === "" &&
+    !hasSignIn(address)
   );
 }
 

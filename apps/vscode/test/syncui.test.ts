@@ -31,6 +31,7 @@ const fake = vi.hoisted(() => {
     next: [] as object[],
     hold: undefined as Promise<void> | undefined,
     gh: { code: 0, out: "PRIVATE\n" },
+    holdGh: undefined as Promise<void> | undefined,
   };
   const run = (first: boolean) => async (_folder: string, options: object) => {
     state.calls.push({ first, ...options });
@@ -46,15 +47,17 @@ vi.mock("../src/sync/run", () => {
 });
 vi.mock("../src/sync/setup", () => {
   fake.state.loaded.add("setup");
-  return { init: async () => undefined, attach: async () => undefined };
+  return {
+    init: async () => void fake.state.started.push("git init"),
+    attach: async () => undefined,
+  };
 });
-vi.mock("../src/sync/git", () => {
+vi.mock("../src/sync/git", async (original) => {
   fake.state.loaded.add("git");
   return {
+    ...(await original<typeof import("../src/sync/git")>()),
     checkGit: async () => undefined,
     runGit: async () => ({ code: 128, out: "", err: "" }),
-    addressOk: (address: string) => address.startsWith("https://"),
-    redact: (text: string) => text,
   };
 });
 vi.mock("node:child_process", () => ({
@@ -70,7 +73,7 @@ vi.mock("node:child_process", () => ({
     const created =
       args[1] === "create" ? `https://github.com/me/${args.at(-1)}\n` : "";
     // Not a timer: the clock is fake.
-    void Promise.resolve().then(() =>
+    void Promise.resolve(fake.state.holdGh).then(() =>
       done(error, args[1] === "view" ? out : created, ""),
     );
     return {};
@@ -89,6 +92,7 @@ function fakeUi(...answers: string[]) {
     shown: [] as string[],
     status: [] as (string | undefined)[],
     asked: [] as string[],
+    refused: [] as string[],
     answers,
   };
   const answer = async () => ui.answers.shift();
@@ -99,9 +103,15 @@ function fakeUi(...answers: string[]) {
       return buttons.length > 0 ? ui.answers.shift() : undefined;
     },
     pick: answer,
-    ask: async (placeholder) => {
+    // Like the editor's input box: a refused text is not accepted, and the box stays open.
+    ask: async (placeholder, _value, check) => {
       ui.asked.push(placeholder);
-      return ui.answers.shift();
+      for (;;) {
+        const typed = ui.answers.shift();
+        const why = typed === undefined ? undefined : check?.(typed);
+        if (why === undefined) return typed;
+        ui.refused.push(why);
+      }
     },
   };
   return { ui, parts };
@@ -114,6 +124,27 @@ function store() {
     update: async (key: string, value: unknown) => void kept.set(key, value),
   };
 }
+
+// Leaves the "cannot check" question open until `answer` is called.
+function holdQuestion(parts: Ui) {
+  const question: { answer?: (button: string) => void } = {};
+  const { message } = parts;
+  parts.message = (kind, text, ...buttons) =>
+    text.startsWith("Notoak cannot check")
+      ? new Promise((done) => (question.answer = done))
+      : message(kind, text, ...buttons);
+  return question;
+}
+
+// Makes every gh call started from now on wait until the function given back is called.
+function holdGh() {
+  let release = () => {};
+  fake.state.holdGh = new Promise((done) => (release = done));
+  return release;
+}
+
+const views = () =>
+  fake.state.started.filter((line) => line.startsWith("gh repo view"));
 
 // Sync set up against a fake engine, its first run finished.
 async function setUpSync(...answers: string[]) {
@@ -140,6 +171,7 @@ beforeEach(() => {
   fake.state.next.length = 0;
   fake.state.hold = undefined;
   fake.state.gh = { code: 0, out: "PRIVATE\n" };
+  fake.state.holdGh = undefined;
 });
 
 afterEach(() => {
@@ -393,8 +425,6 @@ describe("public or private", () => {
       "Connect a repository by its address",
       GITHUB,
     );
-    const views = () =>
-      fake.state.started.filter((line) => line.startsWith("gh repo view"));
     expect(views()).toHaveLength(1);
     fake.state.gh = { code: 0, out: "PUBLIC\n" };
     await vi.advanceTimersByTimeAsync(55 * 60_000);
@@ -403,6 +433,240 @@ describe("public or private", () => {
     await vi.advanceTimersByTimeAsync(5 * 60_000);
     expect(views()).toHaveLength(2);
     expect(fake.state.calls.at(-1)?.visibility).toBe("public");
+    sync.dispose();
+  });
+
+  // A repository found public an hour after setup, so sync is on and paused.
+  async function foundPublic() {
+    const made = await setUpSync("Connect a repository by its address", GITHUB);
+    fake.state.gh = { code: 0, out: "PUBLIC\n" };
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(fake.state.calls.at(-1)?.visibility).toBe("public");
+    fake.state.calls.length = 0;
+    return made;
+  }
+  const told = () => fake.state.calls.map((call) => call.visibility);
+
+  test("found public, a check that fails does not end the pause; a private answer does", async () => {
+    const { sync } = await foundPublic();
+    fake.state.gh = { code: 1, out: "" };
+    await vi.advanceTimersByTimeAsync(2 * 60 * 60_000);
+    await sync.syncNow();
+    await sync.now();
+    expect(told().length).toBeGreaterThan(20);
+    expect(new Set(told())).toEqual(new Set(["public"]));
+
+    fake.state.gh = { code: 0, out: "PRIVATE\n" };
+    await sync.syncNow();
+    expect(told().at(-1)).toBe("private");
+    sync.dispose();
+  });
+
+  test("found public, then turned off: a check that fails does not let setup go on", async () => {
+    const { sync, ui } = await foundPublic();
+    await sync.turnOff();
+    fake.state.gh = { code: 1, out: "" };
+    ui.answers.push("Continue");
+    await sync.setUp();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ui.shown.at(-1)).toMatch(/the repository is public/);
+    expect(told()).toEqual([]);
+    sync.dispose();
+  });
+
+  test("Continue on a question left open by an earlier setup does not end a pause found after it", async () => {
+    const { ui, parts } = fakeUi(
+      "Connect a repository by its address",
+      GITHUB,
+      "Connect a repository by its address",
+      GITHUB,
+    );
+    const question = holdQuestion(parts);
+    const sync = createSync(
+      parts,
+      store(),
+      () => notesFolder,
+      () => "Desk",
+    );
+    fake.state.gh = { code: 1, out: "" };
+    const first = sync.setUp();
+    await vi.waitFor(() => expect(question.answer).toBeDefined());
+    fake.state.gh = { code: 0, out: "PUBLIC\n" };
+    await sync.setUp();
+    expect(ui.shown.at(-1)).toMatch(/the repository is public/);
+    question.answer?.("Continue");
+    await first;
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(told()).toEqual([]);
+    sync.dispose();
+  });
+
+  test("a public answer is kept when the notes folder changes during the check", async () => {
+    let path = notesFolder;
+    const { parts } = fakeUi("Connect a repository by its address", GITHUB);
+    const sync = createSync(
+      parts,
+      store(),
+      () => path,
+      () => "Desk",
+    );
+    await sync.setUp();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(told()).toEqual(["private"]);
+
+    const release = holdGh();
+    fake.state.gh = { code: 0, out: "PUBLIC\n" };
+    const run = sync.syncNow();
+    await vi.waitFor(() => expect(views()).toHaveLength(2));
+    path = join(notesFolder, "other");
+    sync.start();
+    release();
+    await run;
+    expect(told()).toEqual(["private"]);
+
+    fake.state.gh = { code: 1, out: "" };
+    path = notesFolder;
+    sync.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(told()).toEqual(["private", "public"]);
+    sync.dispose();
+  });
+
+  test("a run's public answer that arrives while setup asks its question stops that setup", async () => {
+    const { ui, parts } = fakeUi("Connect a repository by its address", GITHUB);
+    const question = holdQuestion(parts);
+    const sync = createSync(
+      parts,
+      store(),
+      () => notesFolder,
+      () => "Desk",
+    );
+    await sync.setUp();
+    await vi.advanceTimersByTimeAsync(0);
+
+    const release = holdGh();
+    fake.state.gh = { code: 0, out: "PUBLIC\n" };
+    void sync.syncNow();
+    await vi.waitFor(() => expect(views()).toHaveLength(2));
+    const off = sync.turnOff();
+    await vi.advanceTimersByTimeAsync(0);
+    fake.state.holdGh = undefined;
+    fake.state.gh = { code: 1, out: "" };
+    const again = sync.syncNow();
+    await vi.waitFor(() => expect(question.answer).toBeDefined());
+    release();
+    await off;
+    question.answer?.("Continue");
+    await again;
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(told()).toEqual(["private"]);
+    expect(ui.shown.at(-1)).toMatch(/the repository is public/);
+    sync.dispose();
+  });
+
+  test("a first setup's public answer is kept when the notes folder changes during the check, and turns nothing on", async () => {
+    let path = notesFolder;
+    const { ui, parts } = fakeUi("Connect a repository by its address", GITHUB);
+    const sync = createSync(
+      parts,
+      store(),
+      () => path,
+      () => "Desk",
+    );
+    const release = holdGh();
+    fake.state.gh = { code: 0, out: "PUBLIC\n" };
+    const first = sync.setUp();
+    await vi.waitFor(() => expect(views()).toHaveLength(1));
+    path = join(notesFolder, "other");
+    sync.start();
+    release();
+    await first;
+    path = notesFolder;
+    const started = [...fake.state.started];
+    sync.start();
+    await vi.advanceTimersByTimeAsync(2 * 60 * 60_000);
+    expect(fake.state.started).toEqual(started);
+    expect(told()).toEqual([]);
+
+    fake.state.gh = { code: 1, out: "" };
+    ui.answers.push("Connect a repository by its address", GITHUB, "Continue");
+    await sync.setUp();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(told()).toEqual([]);
+    expect(ui.shown.at(-1)).toMatch(/the repository is public/);
+    sync.dispose();
+  });
+
+  test("a first setup's public answer stops a second setup for the same address", async () => {
+    const { ui, parts } = fakeUi(
+      "Connect a repository by its address",
+      GITHUB,
+      "Connect a repository by its address",
+      GITHUB,
+    );
+    const question = holdQuestion(parts);
+    const sync = createSync(
+      parts,
+      store(),
+      () => notesFolder,
+      () => "Desk",
+    );
+    const release = holdGh();
+    fake.state.gh = { code: 0, out: "PUBLIC\n" };
+    const first = sync.setUp();
+    await vi.waitFor(() => expect(views()).toHaveLength(1));
+    fake.state.holdGh = undefined;
+    fake.state.gh = { code: 1, out: "" };
+    const second = sync.setUp();
+    await vi.waitFor(() => expect(question.answer).toBeDefined());
+    release();
+    await first;
+    question.answer?.("Continue");
+    await second;
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(told()).toEqual([]);
+    expect(ui.shown.at(-1)).toMatch(/the repository is public/);
+    sync.dispose();
+  });
+
+  test("an earlier setup's public answer does not replace the address sync was turned on with", async () => {
+    const { ui, parts } = fakeUi(
+      "Connect a repository by its address",
+      GITHUB,
+      "Connect a repository by its address",
+      ADDRESS,
+      "Continue",
+    );
+    const sync = createSync(
+      parts,
+      store(),
+      () => notesFolder,
+      () => "Desk",
+    );
+    const release = holdGh();
+    fake.state.gh = { code: 0, out: "PUBLIC\n" };
+    const first = sync.setUp();
+    await vi.waitFor(() => expect(views()).toHaveLength(1));
+    await sync.setUp();
+    release();
+    await first;
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(told()).toEqual(["unknown", "unknown"]);
+    await sync.setUp();
+    expect(ui.shown.at(-1)).toBe(
+      `Sync is on. Your notes sync with ${ADDRESS}.`,
+    );
+    sync.dispose();
+  });
+
+  test("after a private answer, a check that fails does not pause sync", async () => {
+    const { sync } = await setUpSync(
+      "Connect a repository by its address",
+      GITHUB,
+    );
+    fake.state.gh = { code: 1, out: "" };
+    await sync.syncNow();
+    expect(told()).toEqual(["private", "unknown"]);
     sync.dispose();
   });
 
@@ -428,6 +692,33 @@ describe("public or private", () => {
   );
 });
 
+test("an https:// address with a name or token in it is refused: nothing is kept or started", async () => {
+  const { ui, parts } = fakeUi(
+    "Connect a repository by its address",
+    "https://made-up-token@github.com/me/notes.git",
+    "https://me@github.com/me/notes.git",
+    "http://github.com/me/notes.git",
+  );
+  const kept = store();
+  const update = vi.spyOn(kept, "update");
+  await createSync(
+    parts,
+    kept,
+    () => notesFolder,
+    () => "Desk",
+  ).setUp();
+  const userPart =
+    "Remove the name or token before the @ from the address, and sign in with Git instead. Notoak does not store sign-in details.";
+  expect(ui.refused).toEqual([
+    userPart,
+    userPart,
+    "That is not a repository address Notoak can use.",
+  ]);
+  expect(update).not.toHaveBeenCalled();
+  expect(fake.state.started).toEqual([]);
+  expect(fake.state.calls).toEqual([]);
+});
+
 describe("create", () => {
   test("makes a private repository with gh, and sync is on afterwards", async () => {
     const { sync, ui } = await setUpSync(
@@ -443,6 +734,27 @@ describe("create", () => {
     expect(ui.shown).toContain(
       "Sync is on. Your notes sync with https://github.com/me/my-notes.",
     );
+    sync.dispose();
+  });
+
+  test("a second setup that is cancelled does not stop the first", async () => {
+    const { ui, parts } = fakeUi("Create a private GitHub repository");
+    const sync = createSync(
+      parts,
+      store(),
+      () => notesFolder,
+      () => "Desk",
+    );
+    const release = holdGh();
+    const first = sync.setUp();
+    await vi.waitFor(() => expect(fake.state.started).toHaveLength(1));
+    await sync.setUp();
+    ui.answers.push("my-notes");
+    release();
+    await first;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ui.status.at(-1)).toBe("Notoak: synced");
+    expect(fake.state.calls).toHaveLength(1);
     sync.dispose();
   });
 

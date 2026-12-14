@@ -102,14 +102,17 @@ export function createSync(
   let again = false;
   let apply = false;
   let recheck = false;
+  // Counts starts and the setups that got an address, so that one left waiting at a question sees it
+  // is out of date. A setup cancelled before that replaces nothing.
+  let setups = 0;
   // The pause whose message was shown; it is not shown again until sync gets past it.
   let shown: string | undefined;
   let status: string | undefined;
 
-  const saved = (): Saved =>
-    (store.get(`sync:${at}`) as Saved | undefined) ?? { on: false };
-  const keep = (change: Partial<Saved>) =>
-    store.update(`sync:${at}`, { ...saved(), ...change });
+  const saved = (of = at): Saved =>
+    (store.get(`sync:${of}`) as Saved | undefined) ?? { on: false };
+  const keep = (change: Partial<Saved>, of = at) =>
+    store.update(`sync:${of}`, { ...saved(of), ...change });
   function show(text: string | undefined): void {
     status = text;
     ui.status(text);
@@ -117,6 +120,7 @@ export function createSync(
 
   // Takes up the state kept for the notes folder in use; when sync is on, runs now and every 5 minutes.
   function start(): void {
+    setups += 1;
     stop();
     at = folder();
     on = saved().on;
@@ -169,9 +173,7 @@ export function createSync(
     let visibility = state.visibility ?? "unknown";
     if (recheck || Date.now() - (state.checked ?? 0) >= HOUR) {
       recheck = false;
-      visibility = await visibilityOf(state.address);
-      if (!on || here !== at) return;
-      await keep({ checked: Date.now(), visibility });
+      visibility = await check(here, state.address);
     }
     if (!on || here !== at) return;
     const before = status;
@@ -187,6 +189,27 @@ export function createSync(
     else if (result.state === "offline") show(OFFLINE);
     else if (result.state === "paused") await paused(result, state, engine);
     else await synced(result, state, engine);
+  }
+
+  // Asks for the visibility again and keeps the answer for this folder's address, also when sync was
+  // turned off or the folder changed meanwhile. After a public answer only a private one ends the
+  // pause: a check that failed says nothing new. A folder with no address yet gets this one only with
+  // a public answer, so a setup that goes no further still leaves that answer for the next.
+  async function check(of: string, address: string): Promise<Visibility> {
+    let visibility = await visibilityOf(address);
+    if (visibility === "unknown" && isPublic(of, address)) {
+      visibility = "public";
+    }
+    const known = saved(of).address;
+    if (known === address || (!known && visibility === "public")) {
+      await keep({ address, checked: Date.now(), visibility }, of);
+    }
+    return visibility;
+  }
+
+  function isPublic(of: string, address: string): boolean {
+    const last = saved(of);
+    return last.address === address && last.visibility === "public";
   }
 
   async function paused(result: Result, state: Saved, engine: Engine) {
@@ -233,6 +256,7 @@ export function createSync(
   // Notoak: Set Up Sync. Sync turns on at the end; its first run then goes on by itself.
   async function setUp(): Promise<void> {
     at = folder();
+    const here = at;
     const state = saved();
     const engine = await load();
     if (on) {
@@ -245,22 +269,23 @@ export function createSync(
       void ui.message("error", NO_GIT);
       return;
     }
-    if (await insideOther(at, engine)) {
+    if (await insideOther(here, engine)) {
       void ui.message("error", INSIDE);
       return;
     }
     if (
-      CLOUD_PATH.test(at) &&
+      CLOUD_PATH.test(here) &&
       (await ui.message("warning", CLOUD, CONTINUE, CANCEL)) !== CONTINUE
     ) {
       return;
     }
     // A folder set up before keeps its address.
     const address = state.address ?? (await choose(engine));
-    if (!address) return;
-    const isNew = !existsSync(join(at, ".git"));
+    if (!address || on || here !== at) return;
+    const mine = (setups += 1);
+    const isNew = !existsSync(join(here, ".git"));
     const refused =
-      (await engine.init(at)) ?? (await engine.attach(at, address));
+      (await engine.init(here)) ?? (await engine.attach(here, address));
     if (refused) {
       const texts: Record<string, string> = {
         "no-git": NO_GIT,
@@ -269,7 +294,8 @@ export function createSync(
       void ui.message("error", texts[refused.reason] ?? refused.message);
       return;
     }
-    const visibility = await visibilityOf(address);
+    const visibility = await check(here, address);
+    if (mine !== setups) return;
     const checked = Date.now();
     if (visibility === "public") {
       // The address is kept: once the repository is private, Sync Now sets sync up without asking.
@@ -281,6 +307,13 @@ export function createSync(
       visibility === "unknown" &&
       (await ui.message("warning", UNKNOWN, CONTINUE, CANCEL)) !== CONTINUE
     ) {
+      return;
+    }
+    // While this question was open, a newer setup may have gone on, or an older check may have found
+    // the repository public.
+    if (mine !== setups) return;
+    if (isPublic(here, address)) {
+      void ui.message("warning", PUBLIC);
       return;
     }
     const first = state.first !== false || isNew;
@@ -310,9 +343,11 @@ export function createSync(
       }
     }
     if (choice !== CONNECT) return undefined;
-    const typed = await ui.ask("Repository address", undefined, (text) =>
-      text.trim() === "" || engine.addressOk(text.trim()) ? undefined : REFUSED,
-    );
+    const typed = await ui.ask("Repository address", undefined, (text) => {
+      const address = text.trim();
+      if (address === "" || engine.addressOk(address)) return undefined;
+      return engine.hasSignIn(address) ? engine.SIGN_IN : REFUSED;
+    });
     return typed?.trim() || undefined;
   }
 
