@@ -183,6 +183,62 @@ describe("cases", () => {
     });
   });
 
+  test("a note moved to a different name on each side, the same line changed: each name keeps its side's text", async () => {
+    const { a, b } = await pair();
+    rmSync(join(a, "n.txt"));
+    put(a, "a/n.txt", changed(4, "laptop's line"));
+    rmSync(join(b, "n.txt"));
+    put(b, "b/n.txt", changed(4, "desk's line"));
+    await synced(b);
+    await synced(a);
+    await synced(b);
+    const both = {
+      "a/n.txt": changed(4, "laptop's line"),
+      "b/n.txt": changed(4, "desk's line"),
+    };
+    expect(notes(a)).toEqual(both);
+    expect(notes(b)).toEqual(both);
+  });
+
+  test("a note moved onto a name the other side also made, the same line changed: nothing lost, either side first", async () => {
+    for (const first of ["laptop", "desk"]) {
+      const { a, b } = await pair();
+      rmSync(join(a, "n.txt"));
+      put(a, "m.txt", changed(4, "laptop's line"));
+      put(b, "n.txt", changed(4, "desk's line"));
+      put(b, "m.txt", "desk's new note\n");
+      const [one, two] = first === "laptop" ? [a, b] : [b, a];
+      await synced(one);
+      await synced(two);
+      await synced(one);
+      const kept = {
+        "m.txt": changed(4, "laptop's line"),
+        "m (from desk).txt": "desk's new note\n",
+        "n.txt": changed(4, "desk's line"),
+      };
+      expect(notes(a), first).toEqual(kept);
+      expect(notes(b), first).toEqual(kept);
+    }
+  });
+
+  test("a note moved onto a name the other side also made, different lines changed: the edits are joined", async () => {
+    const { a, b } = await pair();
+    rmSync(join(a, "n.txt"));
+    put(a, "m.txt", changed(0, "laptop's line"));
+    put(b, "n.txt", changed(9, "desk's line"));
+    put(b, "m.txt", "desk's new note\n");
+    await synced(b);
+    await synced(a);
+    expect(notes(a)).toEqual({
+      "m.txt": text(
+        TEN.map((line, n) =>
+          n === 0 ? "laptop's line" : n === 9 ? "desk's line" : line,
+        ),
+      ),
+      "m (from desk).txt": "desk's new note\n",
+    });
+  });
+
   test("the host cannot be reached: offline, and the commit waits for the next run", async () => {
     const { hostPath, a } = await pair();
     git(a, "config", "remote.origin.url", "http://127.0.0.1:1/notes.git");
@@ -328,6 +384,15 @@ describe("pauses leave the folder byte for byte as it was", () => {
     await paused(a, "many-removed");
   });
 
+  test("one note renamed and rewritten, on a computer that holds only that note: not a removal", async () => {
+    const { a, b } = await pair({ "2026-12-15.txt": "x\n" });
+    rmSync(join(b, "2026-12-15.txt"));
+    put(b, "Shopping.txt", "Shopping\n\nmilk\neggs\n");
+    await synced(b);
+    await synced(a);
+    expect(notes(a)).toEqual({ "Shopping.txt": "Shopping\n\nmilk\neggs\n" });
+  });
+
   test("not Notoak's state: another branch, a detached head, a merge in progress", async () => {
     const { a } = await pair();
     git(a, "checkout", "-q", "-b", "other");
@@ -464,6 +529,24 @@ describe("setup", () => {
     mkdirSync(inside);
     expect(await init(inside)).toMatchObject({ reason: "not-notoak" });
     expect(existsSync(join(inside, ".git"))).toBe(false);
+  });
+
+  test("init refuses a repository with commits that Notoak did not set up", async () => {
+    const path = folder("own");
+    git(path, "init", "-q");
+    put(path, "n.txt", "mine\n");
+    git(path, "add", "n.txt");
+    git(
+      path,
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@t",
+      "commit",
+      "-qm",
+      "x",
+    );
+    expect(await init(path)).toMatchObject({ reason: "not-notoak" });
   });
 
   test("attach sets an accepted address and refuses others before git is started", async () => {

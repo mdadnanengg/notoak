@@ -203,6 +203,26 @@ test("a notes folder inside another repository is refused before anything is ask
   expect(existsSync(join(inside, ".git"))).toBe(false);
 });
 
+test("a notes folder that is already a repository of its own is refused, and left as it was", async () => {
+  const { path: hostPath, address } = hostAt();
+  const own = folder("own");
+  git(own, "init", "-q", "--initial-branch=work");
+  put(own, "a.txt", "A\n\nmine\n");
+  put(own, "build.js", "console.log(1);\n");
+  git(own, "add", "a.txt", "build.js");
+  git(own, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x");
+  git(own, "remote", "add", "origin", "https://example.invalid/mine.git");
+  const { shown } = await setUp(own, CONNECT, address, "Continue");
+  expect(shown).toEqual([
+    "The notes folder is already a Git repository of its own. Choose a notes folder that is not, then set up sync.",
+  ]);
+  expect(git(own, "symbolic-ref", "HEAD")).toBe("refs/heads/work");
+  expect(git(own, "config", "remote.origin.url")).toBe(
+    "https://example.invalid/mine.git",
+  );
+  expect(git(hostPath, "for-each-ref")).toBe("");
+});
+
 test("create makes a private repository with gh, and the notes reach it", async () => {
   const name = "my-notes";
   const { path: hostPath } = hostAt(`https://github.com/me/${name}`);

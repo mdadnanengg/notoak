@@ -107,11 +107,12 @@ export function runGit(
   });
 }
 
-// Git's version is checked before anything else: 2.38 is the first with `merge-tree --write-tree`.
+// Git's version is checked before anything else: 2.39 is the first whose `merge-tree --write-tree`
+// labels each message with its kind, which the engine reads (docs/15-sync-engine.md).
 export async function checkGit(): Promise<void> {
   const { out } = await runGit(tmpdir(), ["--version"]);
   if (!versionOk(out)) {
-    throw new Stop("no-git", "Git 2.38 or later is needed.");
+    throw new Stop("no-git", "Git 2.39 or later is needed.");
   }
 }
 
@@ -119,7 +120,7 @@ export function versionOk(versionText: string): boolean {
   const match = /git version (\d+)\.(\d+)/.exec(versionText);
   if (!match) return false;
   const [major, minor] = [Number(match[1]), Number(match[2])];
-  return major > 2 || (major === 2 && minor >= 38);
+  return major > 2 || (major === 2 && minor >= 39);
 }
 
 // The first group that matches git's message decides. Sign-in and a missing repository come before

@@ -18,7 +18,7 @@ The upgrade is described and checked as a whole. The README is rewritten in a sh
 
 1. The name, one line saying what it is, and the two install links.
 2. **What it does today:** a short list. Plain text notes you own; folders; search and Recent; the Claude Code panel beside the conversation; opt-in Git sync that stores no password; archive instead of delete.
-3. **What it does not do yet:** the out-of-scope list of the tracker in a person's words, and the needs of sync: Git 2.38 or later, `gh` only for creating a repository, not in VS Code for the Web, not from the Claude Code panel.
+3. **What it does not do yet:** the out-of-scope list of the tracker in a person's words, and the needs of sync: Git 2.39 or later, `gh` only for creating a repository, not in VS Code for the Web, not from the Claude Code panel.
 4. **Getting started:** three or four steps for each interface, then how to turn sync on.
 5. **How your notes are stored:** shortened, with the link to the storage contract.
 6. **Privacy,** rewritten:

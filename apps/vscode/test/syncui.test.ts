@@ -283,8 +283,8 @@ describe("pauses", () => {
   const reasons: [string, string, string][] = [
     [
       "no-git",
-      "Git 2.38 or later is needed.",
-      "Sync needs Git 2.38 or later on this computer. Your notes still work without it.",
+      "Git 2.39 or later is needed.",
+      "Sync needs Git 2.39 or later on this computer. Your notes still work without it.",
     ],
     [
       "sign-in",

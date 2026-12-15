@@ -282,20 +282,23 @@ async function bringTogether(
   if (await isAncestor(git, ours, incoming))
     return { target: incoming, copies: [] };
 
-  const args = ["merge-tree", "--write-tree", "-z", "--no-messages"];
+  const args = ["merge-tree", "--write-tree", "-z"];
   if (options.first) args.push("--allow-unrelated-histories");
   const merged = await git.call([...args, ours, incoming]);
   if (merged.code !== 0 && merged.code !== 1) {
     throw new Stop("other", merged.err.trim() || "git merge-tree failed");
   }
-  const [tree = "", ...lines] = merged.out.split("\0");
-  const clashes = new Map<string, Map<string, { mode: string; oid: string }>>();
-  for (const line of lines.filter(Boolean)) {
-    const match = /^(\d+) ([0-9a-f]+) ([123])\t(.+)$/s.exec(line);
+  // The tree, the clashing paths' stages up to an empty field, then git's messages.
+  const fields = merged.out.split("\0");
+  const tree = fields[0] ?? "";
+  const clashes = new Map<string, Map<string, Entry>>();
+  let i = 1;
+  for (; i < fields.length && fields[i] !== ""; i += 1) {
+    const match = /^(\d+) ([0-9a-f]+) ([123])\t(.+)$/s.exec(fields[i]!);
     if (!match)
       throw new Stop(
         "other",
-        `git merge-tree gave a line not understood: ${line}`,
+        `git merge-tree gave a line not understood: ${fields[i]}`,
       );
     const [, mode = "", oid = "", stage = "", path = ""] = match;
     const stages = clashes.get(path) ?? new Map();
@@ -303,6 +306,46 @@ async function bringTogether(
   }
   if (merged.code === 1 && clashes.size === 0) {
     throw new Stop("other", "git merge-tree found a clash it did not name.");
+  }
+  // Each message is a count, that many paths, a type and a text.
+  const collisions: string[][] = [];
+  for (i += 1; i < fields.length - 1;) {
+    const count = Number(fields[i]);
+    if (!Number.isInteger(count) || count < 0) break;
+    const paths = fields.slice(i + 1, i + 1 + count);
+    if (fields[i + 1 + count] === "CONFLICT (rename involved in collision)")
+      collisions.push(paths);
+    i += count + 3;
+  }
+
+  // Where git followed a move, a path listed for one side only holds git's own joined text, with
+  // markers. That side's own file is taken instead.
+  for (const [path, stages] of clashes) {
+    const [stage] = stages.keys();
+    if (stages.size !== 1 || stage === "1") continue;
+    const own = await fileAt(git, stage === "2" ? ours : incoming, path);
+    if (own) stages.set(stage!, own);
+  }
+  // A note moved onto a name the other side also made, with the same lines changed there: git's
+  // joined text is again marked. The moved note keeps its own text, the other side's new note
+  // becomes its second version, and the other side's edit stays under the old name.
+  const fromHere = new Set<string>();
+  for (const [moved = "", old = ""] of collisions) {
+    const here = !(await fileAt(git, ours, old)); // this computer made the move
+    const [mover, other] = here ? [ours, incoming] : [incoming, ours];
+    const kept = await fileAt(git, mover, moved);
+    const made = await fileAt(git, other, moved);
+    const edited = await fileAt(git, other, old);
+    if (!clashes.has(moved) || !kept || !made) continue;
+    clashes.set(
+      moved,
+      new Map([
+        ["2", kept],
+        ["3", made],
+      ]),
+    );
+    if (edited) clashes.set(old, new Map([["2", edited]]));
+    if (!here) fromHere.add(moved);
   }
 
   let joined = tree;
@@ -319,6 +362,7 @@ async function bringTogether(
       inUse.add(match[2]!);
       if (!clashes.has(match[2]!)) texts.add(match[1]!);
     }
+    for (const path of clashes.keys()) inUse.add(path);
     let entries = "";
     for (const [path, stages] of clashes) {
       const mine = stages.get("2");
@@ -334,7 +378,7 @@ async function bringTogether(
         inUse.add(folderPath + name);
       const copy = secondName(
         path,
-        await deviceOf(git, ours, incoming, path),
+        fromHere.has(path) ? device : await deviceOf(git, ours, incoming, path),
         inUse,
       );
       inUse.add(copy);
@@ -362,6 +406,29 @@ async function bringTogether(
     message,
   ]);
   return { target: commit.trim(), copies };
+}
+
+interface Entry {
+  mode: string;
+  oid: string;
+}
+
+// The file at `path` in `commit`, or undefined when there is none.
+async function fileAt(
+  git: Git,
+  commit: string,
+  path: string,
+): Promise<Entry | undefined> {
+  const listed = await git.must([
+    "--literal-pathspecs",
+    "ls-tree",
+    "-z",
+    commit,
+    "--",
+    path,
+  ]);
+  const match = /^(\d+) blob ([0-9a-f]+)\t/.exec(listed);
+  return match ? { mode: match[1]!, oid: match[2]! } : undefined;
 }
 
 async function isAncestor(git: Git, older: string, newer: string) {
@@ -447,15 +514,16 @@ async function write(
     ]);
     const parts = listed.split("\0");
     paths = [];
-    let removed = 0;
     for (let i = 0; i < parts.length - 1;) {
       const status = parts[i++]!;
       const count = /^[RC]/.test(status) ? 2 : 1;
       const named = parts.slice(i, i + count);
       i += count;
-      if (status === "D" && kindOf(named[0]!)) removed += 1;
       paths.push(...named.filter((path) => kindOf(path)));
     }
+    // The notes this folder would lose: a note renamed and rewritten, which git sees as one removed
+    // and one added, counts as none.
+    const removed = before.size - (await notesIn(git, target)).size;
     if (!apply && (removed > MANY_REMOVED || removed * 2 > before.size)) {
       throw new Stop(
         "many-removed",
