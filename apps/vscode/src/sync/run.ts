@@ -14,7 +14,13 @@ import {
 import { hostname } from "node:os";
 import { join } from "node:path";
 
-import { isNoteFile, kindOf, nameFromTitle } from "../format";
+import {
+  isNoteFile,
+  kindOf,
+  nameFromTitle,
+  parse,
+  shownTitle,
+} from "../format";
 import {
   checkGit,
   gitIn,
@@ -282,7 +288,15 @@ async function bringTogether(
   if (await isAncestor(git, ours, incoming))
     return { target: incoming, copies: [] };
 
-  const args = ["merge-tree", "--write-tree", "-z"];
+  // Without git's guess that a whole folder was renamed: it would store a marked join under a name
+  // neither side has, or stop on a folder whose notes went to several folders.
+  const args = [
+    "-c",
+    "merge.directoryRenames=false",
+    "merge-tree",
+    "--write-tree",
+    "-z",
+  ];
   if (options.first) args.push("--allow-unrelated-histories");
   const merged = await git.call([...args, ours, incoming]);
   if (merged.code !== 0 && merged.code !== 1) {
@@ -318,34 +332,52 @@ async function bringTogether(
     i += count + 3;
   }
 
-  // Where git followed a move, a path listed for one side only holds git's own joined text, with
-  // markers. That side's own file is taken instead.
+  // Where git followed a move and the same lines changed, it can list its own join of the two texts,
+  // with markers, as one side's file. Its first marker names one of this run's commits, which no
+  // note a person wrote holds. Only such a file is replaced, by that side's own; clean joins stay.
+  const marked = new RegExp(`^<{7,} (${ours}|${incoming})(:|$)`, "m");
+  const replaced = new Set<string>();
   for (const [path, stages] of clashes) {
-    const [stage] = stages.keys();
-    if (stages.size !== 1 || stage === "1") continue;
-    const own = await fileAt(git, stage === "2" ? ours : incoming, path);
-    if (own) stages.set(stage!, own);
+    for (const [stage, entry] of stages) {
+      if (stage === "1") continue;
+      if (!marked.test(await git.must(["cat-file", "blob", entry.oid])))
+        continue;
+      const own = await fileAt(git, stage === "2" ? ours : incoming, path);
+      if (!own)
+        throw new Stop(
+          "other",
+          `${path} cannot be joined: git marked both versions in one file.`,
+        );
+      stages.set(stage, own);
+      replaced.add(`${stage}\0${path}`);
+    }
   }
-  // A note moved onto a name the other side also made, with the same lines changed there: git's
-  // joined text is again marked. The moved note keeps its own text, the other side's new note
-  // becomes its second version, and the other side's edit stays under the old name.
+  // A note moved onto a name the other side also made: the moved note keeps the name and the other
+  // side's file there becomes its second version. When git's join was replaced, the other side's
+  // edit stays under the old name.
   const fromHere = new Set<string>();
+  const movedHere = new Map<string, boolean>();
   for (const [moved = "", old = ""] of collisions) {
+    if (!clashes.has(moved)) continue;
     const here = !(await fileAt(git, ours, old)); // this computer made the move
-    const [mover, other] = here ? [ours, incoming] : [incoming, ours];
-    const kept = await fileAt(git, mover, moved);
-    const made = await fileAt(git, other, moved);
-    const edited = await fileAt(git, other, old);
-    if (!clashes.has(moved) || !kept || !made) continue;
+    movedHere.set(moved, here);
+    if (!replaced.has(`${here ? "2" : "3"}\0${moved}`)) continue;
+    const edited = await fileAt(git, here ? incoming : ours, old);
+    if (edited) clashes.set(old, new Map([["2", edited]]));
+  }
+  for (const [moved, here] of movedHere) {
+    const stages = clashes.get(moved)!;
+    const mine = stages.get("2");
+    const theirs = stages.get("3");
+    if (here || !mine || !theirs) continue;
     clashes.set(
       moved,
       new Map([
-        ["2", kept],
-        ["3", made],
+        ["2", theirs],
+        ["3", mine],
       ]),
     );
-    if (edited) clashes.set(old, new Map([["2", edited]]));
-    if (!here) fromHere.add(moved);
+    fromHere.add(moved);
   }
 
   let joined = tree;
@@ -514,16 +546,33 @@ async function write(
     ]);
     const parts = listed.split("\0");
     paths = [];
+    const gone: string[] = [];
+    const added: string[] = [];
     for (let i = 0; i < parts.length - 1;) {
       const status = parts[i++]!;
       const count = /^[RC]/.test(status) ? 2 : 1;
-      const named = parts.slice(i, i + count);
+      const named = parts.slice(i, i + count).filter((path) => kindOf(path));
       i += count;
-      paths.push(...named.filter((path) => kindOf(path)));
+      paths.push(...named);
+      if (status === "D") gone.push(...named);
+      if (status === "A") added.push(...named);
     }
-    // The notes this folder would lose: a note renamed and rewritten, which git sees as one removed
-    // and one added, counts as none.
-    const removed = before.size - (await notesIn(git, target)).size;
+    // Every removed note counts, except one that comes back in the same folder under a new name with
+    // the same title: a note renamed and rewritten, which git sees as one removed and one added.
+    const arrived = new Map<string, number>();
+    if (gone.length > 0) {
+      for (const path of added) {
+        const key = await titleKey(git, target, path);
+        if (key) arrived.set(key, (arrived.get(key) ?? 0) + 1);
+      }
+    }
+    let removed = 0;
+    for (const path of gone) {
+      const key = arrived.size > 0 && (await titleKey(git, ours, path));
+      const left = key ? (arrived.get(key) ?? 0) : 0;
+      if (key && left > 0) arrived.set(key, left - 1);
+      else removed += 1;
+    }
     if (!apply && (removed > MANY_REMOVED || removed * 2 > before.size)) {
       throw new Stop(
         "many-removed",
@@ -566,6 +615,16 @@ async function write(
     paths.join("\0"),
   );
   return true;
+}
+
+// A note's folder and shown title, or undefined for a note with no title.
+async function titleKey(git: Git, commit: string, path: string) {
+  const title = shownTitle(
+    parse(await git.must(["cat-file", "blob", `${commit}:${path}`])),
+  ).trim();
+  return title
+    ? `${path.slice(0, path.lastIndexOf("/") + 1)}\0${title}`
+    : undefined;
 }
 
 async function notesIn(git: Git, commit: string): Promise<Set<string>> {
