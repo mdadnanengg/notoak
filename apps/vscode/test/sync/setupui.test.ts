@@ -185,6 +185,20 @@ test("a repository that holds other files is refused, and the next setup asks ag
   sync.dispose();
 });
 
+// A new install, or a second computer, before its first note is saved.
+test("a notes folder that does not exist yet is made, and sync is on", async () => {
+  const { address } = hostAt();
+  const desk = folder("desk");
+  put(desk, "a.txt", "A\n\nfrom desk\n");
+  const one = await setUp(desk, CONNECT, address, "Continue");
+  const laptop = join(root, "laptop-not-made", "Notoak");
+  const two = await setUp(laptop, CONNECT, address, "Continue");
+  expect(two.status.at(-1)).toBe("Notoak: synced");
+  expect(notes(laptop)).toEqual({ "a.txt": "A\n\nfrom desk\n" });
+  one.sync.dispose();
+  two.sync.dispose();
+});
+
 test("a notes folder inside another repository is refused before anything is asked", async () => {
   const outer = folder("outer");
   git(outer, "init", "-q");

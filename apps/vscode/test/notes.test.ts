@@ -25,13 +25,22 @@ import {
   writeNewNote,
 } from "../src/notes";
 
-// Lets a test make every rename fail.
-const fail = vi.hoisted(() => ({ rename: false }));
+// Lets a test make every rename fail, act as a disk that has no links, or remove a file just before
+// Notoak does, as another window would.
+const fail = vi.hoisted(() => ({ rename: false, link: false, gone: false }));
 vi.mock("node:fs/promises", async (actual) => {
   const fs = await actual<typeof import("node:fs/promises")>();
+  const refused = () =>
+    Promise.reject(Object.assign(new Error("refused"), { code: "EPERM" }));
   const rename: typeof fs.rename = (from, to) =>
-    fail.rename ? Promise.reject(new Error("refused")) : fs.rename(from, to);
-  return { ...fs, rename };
+    fail.rename ? refused() : fs.rename(from, to);
+  const link: typeof fs.link = (from, to) =>
+    fail.rename || fail.link ? refused() : fs.link(from, to);
+  const unlink: typeof fs.unlink = async (path) => {
+    await fs.unlink(path);
+    if (fail.gone) throw Object.assign(new Error("gone"), { code: "ENOENT" });
+  };
+  return { ...fs, rename, link, unlink };
 });
 
 const NAME = "20260101-090000-000.txt";
@@ -49,8 +58,21 @@ beforeEach(async () => {
 
 afterEach(() => {
   fail.rename = false;
+  fail.link = false;
+  fail.gone = false;
   rmSync(folder, { recursive: true });
 });
+
+// The texts of the files in a folder, not in its folders, sorted.
+async function textsIn(path: string): Promise<string[]> {
+  const files = (await readdir(path, { withFileTypes: true })).filter((entry) =>
+    entry.isFile(),
+  );
+  const texts = await Promise.all(
+    files.map(({ name }) => readFile(join(path, name), "utf8")),
+  );
+  return texts.sort();
+}
 
 async function put(name: string, text: string | Buffer, secondsAgo = 0) {
   const path = join(folder, name);
@@ -369,6 +391,20 @@ describe("folders", () => {
     expect(await texts(NAME, NEXT)).toEqual(["first date", "moved date"]);
   });
 
+  test("notes of one name moved and archived together keep every file", async () => {
+    await put(join("a", "Plan.txt"), "from a");
+    await put(join("b", "Plan.txt"), "from b");
+    await put(join("c", "Plan.txt"), "from c");
+    await put(join("archive", "c", "Plan.txt"), "archived");
+    await Promise.all([
+      moveNote(folder, "a/Plan.txt", ""),
+      moveNote(folder, "b/Plan.txt", ""),
+      archiveNote(folder, "c/Plan.txt"),
+    ]);
+    expect(await textsIn(folder)).toEqual(["from a", "from b"]);
+    expect(await textsIn(join(archive, "c"))).toEqual(["archived", "from c"]);
+  });
+
   test("archive keeps the folder path and restore makes the folder again", async () => {
     await put(join("work", "deep", "a.txt"), "A");
     await archiveNote(folder, "work/deep/a.txt");
@@ -466,6 +502,61 @@ describe("a date-named note is named after its title", () => {
     expect(await readFile(join(folder, "plan 2.txt"), "utf8")).toBe(
       "plan\n\nsecond",
     );
+  });
+
+  // Each closed tab is reported on its own, so the renames of two notes can run at the same time.
+  test.each([2, 20])(
+    "and %i notes with one title whose renames start together end as that many files",
+    async (count) => {
+      const names = Array.from(
+        { length: count },
+        (_, n) => `20260101-090000-${String(n).padStart(3, "0")}.txt`,
+      );
+      const texts = names.map((_, n) => `Todo\n\nnote ${n + 1}`);
+      for (const [n, name] of names.entries()) await put(name, texts[n]!);
+      await Promise.all(
+        names.map((name) => nameAfterTitle(join(folder, name))),
+      );
+      expect(await textsIn(folder)).toEqual([...texts].sort());
+      expect(
+        (await readdir(folder)).filter((name) => /^Todo/.test(name)),
+      ).toHaveLength(count);
+    },
+  );
+
+  // Another window, or the same code loaded twice, does not share this window's order.
+  test("and a rename never replaces a file another window just made", async () => {
+    vi.resetModules();
+    const other = await import("../src/notes");
+    await put(NAME, "Todo\n\nhere");
+    await put(NEXT, "Todo\n\nthere");
+    await Promise.all([
+      nameAfterTitle(join(folder, NAME)),
+      other.nameAfterTitle(join(folder, NEXT)),
+    ]);
+    expect(await textsIn(folder)).toEqual(["Todo\n\nhere", "Todo\n\nthere"]);
+  });
+
+  test("and on a disk without links, renames started together still keep every file", async () => {
+    fail.link = true;
+    await put(NAME, "Todo\n\nfirst");
+    await put(NEXT, "Todo\n\nsecond");
+    await Promise.all([
+      nameAfterTitle(join(folder, NAME)),
+      nameAfterTitle(join(folder, NEXT)),
+    ]);
+    expect((await readdir(folder)).sort()).toEqual(["Todo 2.txt", "Todo.txt"]);
+    expect(await textsIn(folder)).toEqual(["Todo\n\nfirst", "Todo\n\nsecond"]);
+  });
+
+  test("and a note whose old name another window removed meanwhile keeps its new name", async () => {
+    await put(NAME, "Plan\n\ntext");
+    fail.gone = true;
+    expect(await nameAfterTitle(join(folder, NAME))).toBe(
+      join(folder, "Plan.txt"),
+    );
+    expect(await readdir(folder)).toEqual(["Plan.txt"]);
+    expect(await textsIn(folder)).toEqual(["Plan\n\ntext"]);
   });
 
   test("except when it is not saved, empty or keeps its date name by the rule", async () => {

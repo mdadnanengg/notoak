@@ -79,6 +79,7 @@ Decided while building, for #29 and later parts:
 - **No folder renames:** git's guess that a whole folder was renamed is turned off for the join (`merge.directoryRenames=false`). A note the other side added to a folder this side renamed stays in a folder of the old name, and a folder whose notes were moved to several folders cannot stop the join.
 - **ssh** gets `-o BatchMode=yes` only when the command is OpenSSH's `ssh`; a program set in `GIT_SSH` or another program in `core.sshCommand` (such as plink) is used as it is.
 - **The address check** also refuses an `https://` address with any user part, a name or a token, because git keeps the address as plain text (#37). Any `@` in an `https://` address counts as one, since git and Node's `URL` read a `\` or a `/` before it differently; an `@` in a path is typed as `%40`. `ssh://user@host/path` and `user@host:path` are accepted: there the user is not a secret.
+- **A pause after the write:** the second versions are written and the branch moved before the upload, so a run that pauses at the upload still lists them in its result, as one that ends offline does (#46).
 - **The lock** is `.git/notoak.lock`, holding the owner's process number. It is the one file sync itself removes, at the end of each run.
 - **Not checked by a test:** a git older than 2.39 (only the version check is tested), and ssh.
 

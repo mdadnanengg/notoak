@@ -5,8 +5,8 @@
 
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readFile } from "node:fs/promises";
+import { isAbsolute, join, relative } from "node:path";
 
 import { isNote, parse, shownTitle } from "./format";
 import type { Options, Result } from "./sync/run";
@@ -198,7 +198,10 @@ export function createSync(
     if (result.state === "busy") show(before);
     else if (result.state === "offline") show(OFFLINE);
     else if (result.state === "paused") await paused(result, state, engine);
-    else await synced(result, state, engine);
+    else await synced(state, engine);
+    // A second version is written before the upload, so a run that ends offline or paused may have
+    // kept one too. The next run does not list it again.
+    await twoVersions(result);
   }
 
   // Asks for the visibility again and keeps the answer for this folder's address, also when sync was
@@ -246,13 +249,16 @@ export function createSync(
     });
   }
 
-  async function synced(result: Result, state: Saved, engine: Engine) {
+  async function synced(state: Saved, engine: Engine) {
     shown = undefined;
     show(SYNCED);
     if (state.first) {
       await keep({ first: false });
       void ui.message("info", onText(state.address ?? "", engine.redact));
     }
+  }
+
+  async function twoVersions(result: Result) {
     for (const { note, copy } of result.twoVersions) {
       const text = await readFile(join(at, note), "utf8").catch(() => "");
       const from = fromDevice(copy) ?? "another device";
@@ -279,6 +285,8 @@ export function createSync(
       void ui.message("error", NO_GIT);
       return;
     }
+    // A new install has no notes folder until its first note is saved.
+    await mkdir(here, { recursive: true });
     if (await insideOther(here, engine)) {
       void ui.message("error", INSIDE);
       return;
@@ -532,21 +540,38 @@ function gh(
 }
 
 /**
- * A file in the notes folder was removed, by a sync run for example. Once the run under way has
- * ended, a file still gone has its tabs closed: typing in a clean tab left open would make the old
- * file again. They stay open when the note holds unsaved typing, which still becomes a note, or no
- * text, as a note emptied and saved by hand whose empty file was removed: there is nothing old in it.
+ * A file or a folder in the notes folder was removed, by a sync run for example; for a folder the
+ * editor reports only the folder. Once the run under way has ended, a note at that path or inside it
+ * that is still gone has its tabs closed: typing in a clean tab left open would make the old file
+ * again. They stay open when the note holds unsaved typing, which still becomes a note, or no text,
+ * as a note emptied and saved by hand whose empty file was removed: there is nothing old in it.
  */
 export async function closeIfGone(
-  path: string,
+  gone: string,
   running: Promise<void> | undefined,
-  documents: () => readonly { isDirty: boolean; getText(): string }[],
-  close: (path: string) => PromiseLike<unknown>,
+  documents: () => readonly {
+    uri: { fsPath: string };
+    isDirty: boolean;
+    getText(): string;
+  }[],
+  close: (isClosed: (path: string) => boolean) => PromiseLike<unknown>,
 ): Promise<void> {
   await running;
-  if (existsSync(path)) return;
-  const isKept = documents().some(
-    (open) => open.isDirty || !isNote(parse(open.getText())),
+  const open = documents();
+  const isKept = (path: string) =>
+    existsSync(path) ||
+    open.some(
+      (document) =>
+        document.uri.fsPath === path &&
+        (document.isDirty || !isNote(parse(document.getText()))),
+    );
+  await close((path) => isAt(gone, path) && !isKept(path));
+}
+
+// The path itself, or a path inside it.
+function isAt(gone: string, path: string): boolean {
+  const inside = relative(gone, path);
+  return (
+    inside === "" || (!isAbsolute(inside) && !/^\.\.([\\/]|$)/.test(inside))
   );
-  if (!isKept) await close(path);
 }
