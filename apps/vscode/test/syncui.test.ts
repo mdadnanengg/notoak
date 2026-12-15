@@ -15,7 +15,7 @@ import {
   vi,
 } from "vitest";
 
-import { createSync, type Ui } from "../src/syncui";
+import { closeIfGone, createSync, type Ui } from "../src/syncui";
 
 interface Call {
   first: boolean;
@@ -211,6 +211,116 @@ describe("sync off means off", () => {
     await vi.advanceTimersByTimeAsync(2 * 60 * 60_000);
     expect(fake.state.calls).toHaveLength(1);
     expect(fake.state.started).toEqual(started);
+  });
+});
+
+// Each window has its own createSync; the kept state is shared, as the editor's global state is.
+describe("two windows on one notes folder", () => {
+  const OFF = "Sync is off. Your notes and the repository are unchanged.";
+  const window = (kept: ReturnType<typeof store>, ...answers: string[]) => {
+    const { ui, parts } = fakeUi(...answers);
+    return {
+      ui,
+      sync: createSync(
+        parts,
+        kept,
+        () => notesFolder,
+        () => "Desk",
+      ),
+    };
+  };
+  const setUpIn = async (kept: ReturnType<typeof store>) => {
+    const one = window(
+      kept,
+      "Connect a repository by its address",
+      ADDRESS,
+      "Continue",
+    );
+    await one.sync.setUp();
+    await vi.advanceTimersByTimeAsync(0);
+    return one;
+  };
+
+  test("Turn Off Sync in one stops the other from its next trigger on", async () => {
+    const kept = store();
+    const a = await setUpIn(kept);
+    const b = window(kept);
+    b.sync.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await a.sync.turnOff();
+    fake.state.calls.length = 0;
+    const started = [...fake.state.started];
+    b.sync.soon();
+    await b.sync.now();
+    await vi.advanceTimersByTimeAsync(2 * 60 * 60_000);
+    expect(fake.state.calls).toEqual([]);
+    expect(fake.state.started).toEqual(started);
+    expect(b.ui.status.at(-1)).toBeUndefined();
+    b.sync.dispose();
+  });
+
+  test("Turn Off Sync works in a window opened before sync was set up in the other", async () => {
+    const kept = store();
+    const b = window(kept);
+    b.sync.start();
+    const a = await setUpIn(kept);
+    await b.sync.turnOff();
+    expect(b.ui.shown.at(-1)).toBe(OFF);
+    expect(kept.get(`sync:${notesFolder}`)).toMatchObject({ on: false });
+    fake.state.calls.length = 0;
+    await a.sync.now();
+    expect(fake.state.calls).toEqual([]);
+    a.sync.dispose();
+  });
+
+  test("a window opened before sync was set up in the other syncs from its next focus on", async () => {
+    const kept = store();
+    const b = window(kept);
+    b.sync.start();
+    const a = await setUpIn(kept);
+    a.sync.dispose();
+    fake.state.calls.length = 0;
+    await b.sync.now();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.state.calls).toHaveLength(1);
+    expect(b.ui.status.at(-1)).toBe("Notoak: synced");
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(fake.state.calls).toHaveLength(2);
+    b.sync.dispose();
+  });
+
+  test("an Apply answered after the window closed starts nothing", async () => {
+    let answer: (button: string) => void = () => {};
+    const { parts } = fakeUi(
+      "Connect a repository by its address",
+      ADDRESS,
+      "Continue",
+    );
+    const { message } = parts;
+    parts.message = (kind, text, ...buttons) =>
+      buttons.includes("Apply")
+        ? new Promise((done) => (answer = done))
+        : message(kind, text, ...buttons);
+    const sync = createSync(
+      parts,
+      store(),
+      () => notesFolder,
+      () => "Desk",
+    );
+    await sync.setUp();
+    await vi.advanceTimersByTimeAsync(0);
+    fake.state.next.push({
+      state: "paused",
+      twoVersions: [],
+      reason: "many-removed",
+      message: "The other side removes 25 of 30 notes.",
+    });
+    await sync.now();
+    sync.dispose();
+    fake.state.calls.length = 0;
+    answer("Apply");
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(fake.state.calls).toEqual([]);
   });
 });
 
@@ -798,3 +908,43 @@ test.each([
     if (warns) expect(ui.asked).toEqual([]);
   },
 );
+
+describe("a tab on a note that a run removed", () => {
+  const note = join(notesFolder, "20261214-101500-000.txt");
+  // An open document of the note, as the editor gives it.
+  const open =
+    (text: string, isDirty = false) =>
+    () => [{ isDirty, getText: () => text }];
+
+  test("is closed once the run has ended and the file is still gone", async () => {
+    writeFileSync(note, "Shopping\n");
+    let end = () => {};
+    const run = new Promise<void>((done) => (end = done));
+    const closed: string[] = [];
+    rmSync(note);
+    const done = closeIfGone(note, run, open("Shopping\n"), async (path) => {
+      closed.push(path);
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(closed).toEqual([]);
+    end();
+    await done;
+    expect(closed).toEqual([note]);
+  });
+
+  test("is left when the run made the file again, when the tab holds unsaved typing, or when the note has no text", async () => {
+    const closed: string[] = [];
+    const close = async (path: string) => void closed.push(path);
+    let end = () => {};
+    const run = new Promise<void>((done) => (end = done));
+    const done = closeIfGone(note, run, open("Shopping\n"), close);
+    writeFileSync(note, "Shopping\n");
+    end();
+    await done;
+    rmSync(note);
+    await closeIfGone(note, undefined, open("Shopping\nmilk", true), close);
+    // Emptied and saved by hand: its empty file is removed a minute later.
+    await closeIfGone(note, undefined, open(""), close);
+    expect(closed).toEqual([]);
+  });
+});
