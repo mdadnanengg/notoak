@@ -20,8 +20,9 @@ export interface Refusal {
   message: string;
 }
 
-// Makes the notes folder a repository of its own. A folder that already is one is kept as it is; a
-// folder inside another repository is refused.
+// Makes the notes folder a repository of its own. One that Notoak made is kept as it is: it has no
+// commit yet, or its first run recorded `notoak.branch`. Any other repository is refused, so its
+// branch, address and history are never touched, and so is a folder inside another repository.
 export function init(folder: string): Promise<Refusal | undefined> {
   return refusal(async () => {
     await checkGit();
@@ -33,11 +34,22 @@ export function init(folder: string): Promise<Refusal | undefined> {
       true,
     );
     if (top.code === 0) {
-      if (await same(top.out.trim(), folder)) return;
-      throw new Stop(
-        "not-notoak",
-        "The notes folder is inside another repository.",
-      );
+      if (!(await same(top.out.trim(), folder))) {
+        throw new Stop(
+          "not-notoak",
+          "The notes folder is inside another repository.",
+        );
+      }
+      const git = gitIn(folder);
+      const commits = (await git.must(["rev-list", "-n", "1", "--all"])).trim();
+      const ours = (await git.call(["config", "notoak.branch"])).code === 0;
+      if (commits && !ours) {
+        throw new Stop(
+          "not-notoak",
+          "The notes folder is already a repository of its own.",
+        );
+      }
+      return;
     }
     await gitIn(folder).must(["init", "-q", "--initial-branch=main"]);
   });

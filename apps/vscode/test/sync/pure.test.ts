@@ -120,9 +120,9 @@ describe("what git's message means", () => {
   });
 });
 
-test("git 2.38 or later", () => {
-  expect(versionOk("git version 2.37.9")).toBe(false);
-  expect(versionOk("git version 2.38.0")).toBe(true);
+test("git 2.39 or later", () => {
+  expect(versionOk("git version 2.38.5")).toBe(false);
+  expect(versionOk("git version 2.39.0")).toBe(true);
   expect(versionOk("git version 2.56.1.windows.2")).toBe(true);
   expect(versionOk("git version 3.0.0")).toBe(true);
   expect(versionOk("")).toBe(false);

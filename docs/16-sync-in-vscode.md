@@ -14,7 +14,7 @@ The extension has five commands and one setting, none about sync (`apps/vscode/p
 
 **Set Up Sync** (a command, and the status bar item's menu)
 
-1. Checks: git is installed and 2.38 or later; the notes folder is not inside another repository. If the folder's path looks like a cloud-drive folder (OneDrive, Dropbox, Google Drive, iCloud), it warns once and asks whether to go on.
+1. Checks: git is installed and 2.39 or later; the notes folder is not inside another repository, and is not already a Git repository with commits that Notoak did not set up. If the folder's path looks like a cloud-drive folder (OneDrive, Dropbox, Google Drive, iCloud), it warns once and asks whether to go on.
 2. Asks: create a private GitHub repository, or connect a repository by its address.
 3. **Create** needs the `gh` command, signed in. It asks for a name, `notoak-notes` to begin with, and creates the repository as private. Without `gh`, it says so and offers Connect.
 4. **Connect** asks for the address. The engine accepts or refuses it.
@@ -52,7 +52,7 @@ Decided while building, for #30 and later parts:
 - **Sync Now while sync is off** runs Set Up Sync (owner's decision). A folder that has an address, after Turn Off Sync or after setup stopped at a public repository, is set up again without asking for it. Turn Off Sync while off does nothing.
 - **Create failed** is a new string, added to the table above (owner's decision).
 - **Visibility after setup** is asked again when the last answer is an hour old, and on every Sync Now, so a repository made private continues at once. Once the answer was public, only a private answer ends the pause, at setup too: a check that fails leaves it public (#37). The answer is kept for the folder and address it was asked for, also when the notes folder changes or sync is turned off meanwhile. During a first setup only a public answer is kept, with its address; that turns nothing on, and the next setup uses that address. A public answer that arrives while setup asks whether to go on stops that setup. When Set Up Sync is run again before an earlier one has ended, the one that got its address last goes on, and the other stops without turning sync on; one cancelled before it has an address stops nothing.
-- **A pause's message** is shown once; it shows again only after Sync Now or after sync has got past it. "Many notes removed" reads the count from the engine's message. The engine's other "not Notoak's state" refusals (no address, no `.git`) show its own words after "Sync is paused:".
+- **A pause's message** is shown once; it shows again only after Sync Now or after sync has got past it. "Many notes removed" reads the count from the engine's message: the notes Apply would remove. The engine's other "not Notoak's state" refusals (no address, no `.git`) show its own words after "Sync is paused:".
 - **While a run is going**, Notoak's own saves wait until it ends, and no closed note's file is renamed. A save by hand (Ctrl+S) is not held: the engine's own check stops its write for a note changed after its commit, which leaves only the instant between that check and git's write.
 - **A run that writes notes** is seen by the file watcher like any change, so one more run follows it 5 seconds later; that run finds nothing to do and ends after one fetch.
 - **The address** is kept as it was typed, in the extension's global state and in the repository's own git settings, and shown only with any user part removed. An `https://` address with a user part is therefore refused in the address box, with its own message (#37).
@@ -88,9 +88,10 @@ Decided while building, for #30 and later parts:
 | Sync turned on | Sync is on. Your notes sync with <address>. |
 | Sync turned off | Sync is off. Your notes and the repository are unchanged. |
 | Two versions kept | Two versions of “<title>” were kept. The other one is from <device>. |
-| No git, or too old | Sync needs Git 2.38 or later on this computer. Your notes still work without it. |
+| No git, or too old | Sync needs Git 2.39 or later on this computer. Your notes still work without it. |
 | No `gh` for Create | Creating a repository needs the GitHub CLI (gh), signed in. You can connect a repository by its address instead. |
 | Folder inside a repository | The notes folder is inside another Git repository. Choose a notes folder of its own, then set up sync. |
+| Folder already a repository | The notes folder is already a Git repository of its own. Choose a notes folder that is not, then set up sync. |
 | Cloud-drive folder | The notes folder looks like it is inside a cloud-drive folder. Two sync tools on one folder can damage it. · Continue · Cancel |
 | Address refused | That is not a repository address Notoak can use. |
 | Address with a sign-in in it | Remove the name or token before the @ from the address, and sign in with Git instead. Notoak does not store sign-in details. |
@@ -113,7 +114,7 @@ Keyboard: every action is a command, and the status bar item's menu is a quick-p
 
 - Timing with a fake clock: one save causes one run after 5 seconds; several saves in a row cause one run; a trigger during a run causes exactly one more; nothing runs while off.
 - A test that fails if a process is started, or the sync code is loaded, before sync is set up.
-- Setup against a bare repository in a temporary folder: an empty one, one that holds notes, one that holds other files (refused), a folder inside a repository (refused).
+- Setup against a bare repository in a temporary folder: an empty one, one that holds notes, one that holds other files (refused), a folder inside a repository (refused), a folder that is already a repository of its own (refused before anything is asked, and no `gh` command is run).
 - Each pause reason shows its message once across three triggers.
 - Run with at most two workers and one test run at a time.
 - By hand: two notes folders on one computer in two VS Code profiles, both connected to one private repository: a note typed in one appears in the other; the same line changed in both gives two versions; network off and on again; tracker questions 6 and 7. Create is tried once with a throwaway private repository.

@@ -64,11 +64,13 @@ const OFFLINE = "Notoak: offline";
 const PAUSED = "Notoak: sync paused";
 const OFF = "Sync is off. Your notes and the repository are unchanged.";
 const NO_GIT =
-  "Sync needs Git 2.38 or later on this computer. Your notes still work without it.";
+  "Sync needs Git 2.39 or later on this computer. Your notes still work without it.";
 const NO_GH =
   "Creating a repository needs the GitHub CLI (gh), signed in. You can connect a repository by its address instead.";
 const INSIDE =
   "The notes folder is inside another Git repository. Choose a notes folder of its own, then set up sync.";
+const OWN_REPOSITORY =
+  "The notes folder is already a Git repository of its own. Choose a notes folder that is not, then set up sync.";
 const CLOUD =
   "The notes folder looks like it is inside a cloud-drive folder. Two sync tools on one folder can damage it.";
 const REFUSED = "That is not a repository address Notoak can use.";
@@ -273,6 +275,15 @@ export function createSync(
       void ui.message("error", INSIDE);
       return;
     }
+    // A repository of the person's own is refused before anything is asked; init changes nothing in
+    // a folder that has `.git`.
+    const own = existsSync(join(here, ".git"))
+      ? await engine.init(here)
+      : undefined;
+    if (own) {
+      void ui.message("error", refusedText(own));
+      return;
+    }
     if (
       CLOUD_PATH.test(here) &&
       (await ui.message("warning", CLOUD, CONTINUE, CANCEL)) !== CONTINUE
@@ -287,11 +298,7 @@ export function createSync(
     const refused =
       (await engine.init(here)) ?? (await engine.attach(here, address));
     if (refused) {
-      const texts: Record<string, string> = {
-        "no-git": NO_GIT,
-        "not-notoak": INSIDE,
-      };
-      void ui.message("error", texts[refused.reason] ?? refused.message);
+      void ui.message("error", refusedText(refused));
       return;
     }
     const visibility = await check(here, address);
@@ -454,6 +461,13 @@ function hostOf(address: string): string {
   } catch {
     return address;
   }
+}
+
+// The message for a refusal of init or attach.
+function refusedText(refused: { reason: string; message: string }): string {
+  if (refused.reason === "no-git") return NO_GIT;
+  if (refused.reason !== "not-notoak") return refused.message;
+  return /of its own/.test(refused.message) ? OWN_REPOSITORY : INSIDE;
 }
 
 // A folder inside another repository. Its own repository, from an earlier setup, is fine.

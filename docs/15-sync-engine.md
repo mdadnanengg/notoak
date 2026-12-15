@@ -32,6 +32,9 @@ There is no sync. The README lists "Sync between computers by Notoak itself" und
 | A note removed on one side and edited on the other | The edited note is kept |
 | The same new file name on both sides, different text | Both kept; the arriving one gets the second-version name |
 | A note renamed or moved on one side and edited on the other | The edit lands on the renamed file when git can follow it; otherwise both files are kept |
+| A note moved to a different name on each side, the same lines changed | Each name keeps its own computer's text |
+| A note moved to a different name on each side, different lines changed | Both names hold the joined text |
+| A note moved onto a name the other side also made, the same lines changed | The moved note keeps its text, the other side's new note is saved beside it as a second version, and the other side's edit stays under the old name |
 | The host cannot be reached | State offline; this computer's commits wait for the next run |
 | A file that is not a note, on either side | Never staged, never changed, never removed |
 
@@ -41,10 +44,10 @@ A second version is made only for a real clash. No conflict marker is ever writt
 
 | Reason | When |
 |---|---|
-| No git, or older than 2.38 | Checked before anything else |
+| No git, or older than 2.39 | Checked before anything else |
 | Sign-in needed | Git cannot sign in to the host |
 | Repository is public | The visibility given by the caller says public |
-| Many notes removed | Applying the other side would remove more than 20 notes, or more than half of them. The caller may run again with "apply" |
+| Many notes removed | Applying the other side would remove more than 20 notes, or more than half of this folder's notes. Every removed note is counted, also when other notes arrive with it, except one that comes back in the same folder under a new name with the same title, as a note renamed and rewritten does. The pause stays until the caller runs again with "apply" |
 | Not Notoak's state | Another branch is checked out, the head is detached, or a merge, rebase or cherry-pick is in progress |
 | History rewritten | The repository's branch no longer contains what this computer last fetched |
 | Repository missing | The address no longer answers as a repository |
@@ -60,7 +63,7 @@ A second version is made only for a real clash. No conflict marker is ever writt
 
 **One run at a time.** A lock file inside `.git` keeps two VS Code windows on the same folder from running together. A lock older than two minutes whose owner is gone is taken over.
 
-**Setup functions**, used by #29: turn a folder into a repository; attach an address; first run against an empty repository (push) and against one that already holds notes (both sets of notes are kept; the same path on both sides with different text gives a second version). A repository that holds any file that is not a note file is refused, apart from `.gitignore`, `.gitattributes`, and a `README` or `LICENSE` file at the top. A notes folder that sits inside another repository is refused.
+**Setup functions**, used by #29: turn a folder into a repository; attach an address; first run against an empty repository (push) and against one that already holds notes (both sets of notes are kept; the same path on both sides with different text gives a second version). A repository that holds any file that is not a note file is refused, apart from `.gitignore`, `.gitattributes`, and a `README` or `LICENSE` file at the top. A notes folder that sits inside another repository is refused, and so is a notes folder that is already a repository with commits that Notoak did not set up (it has no `notoak.branch` setting).
 
 ## As built
 
@@ -70,12 +73,14 @@ Decided while building, for #29 and later parts:
 - **Calls:** `init(folder)` and `attach(folder, address)` return nothing when done, or a refusal with a reason and a message. `firstRun(folder, options)` is run until it ends synced; after that, `run(folder, options)`. Options: `visibility`, `apply`, `device` (default: the computer's name). A result has a state (`synced`, `offline`, `paused` or `busy` when another window is running), the notes that now have a second version with that version's path, and for a pause the reason and git's message.
 - **Branch:** the first run takes the repository's default branch (`main` for an empty repository) and records it in the repository's own settings as `notoak.branch`.
 - **Only https and ssh** reach a host: every call sets `protocol.allow=never` with https and ssh allowed. A person's own setting for one protocol still wins; a transport that runs a command never does.
-- **Second versions:** the device in `(from <device>)` is read from the other side's commit message (`Sync from <device>`), else its author. No second version is made when the other side's text is already a note in the joined result, so a run stopped after writing its files and run again makes no duplicate.
+- **Second versions:** the device in `(from <device>)` is read from the other side's commit message (`Sync from <device>`), else its author. In one case it is this computer's own name: a note the other computer moved onto a name this computer also made, where this computer's own new note is the one saved as the second version. No second version is made when the other side's text is already a note in the joined result, so a run stopped after writing its files and run again makes no duplicate.
 - **Writing:** the joined result is written by `git restore`, for note paths only, before the branch is moved. A note that changed since the run's commit stops the write, and the run begins again from its commit. A file in the way that the run cannot commit (a note over 1 MB, a file git ignores, or a name that differs only in case on a disk that ignores case) pauses the run with reason "other" and that path in the message.
+- **Moves that git joins itself:** when git follows a move and the same lines changed, `merge-tree` can store its own join of the two texts, with markers, as one side's file. Those markers open with a line of seven or more `<` and the name of one of the run's two commits, which no note a person wrote holds. Only such a file is replaced, by that side's own file from its commit; every clean join git made is kept. When the side has no file at that name, the run pauses with reason "other" and the note's name. For a move onto a name the other side also made, which git reports as "rename involved in collision", the moved note keeps the name, the other side's file there becomes the second version, and when git's join was replaced the other side's edit stays under the old name (#40). Those messages carry their kind only from Git 2.39, which is therefore the lowest version.
+- **No folder renames:** git's guess that a whole folder was renamed is turned off for the join (`merge.directoryRenames=false`). A note the other side added to a folder this side renamed stays in a folder of the old name, and a folder whose notes were moved to several folders cannot stop the join.
 - **ssh** gets `-o BatchMode=yes` only when the command is OpenSSH's `ssh`; a program set in `GIT_SSH` or another program in `core.sshCommand` (such as plink) is used as it is.
 - **The address check** also refuses an `https://` address with any user part, a name or a token, because git keeps the address as plain text (#37). Any `@` in an `https://` address counts as one, since git and Node's `URL` read a `\` or a `/` before it differently; an `@` in a path is typed as `%40`. `ssh://user@host/path` and `user@host:path` are accepted: there the user is not a secret.
 - **The lock** is `.git/notoak.lock`, holding the owner's process number. It is the one file sync itself removes, at the end of each run.
-- **Not checked by a test:** a git older than 2.38 (only the version check is tested), and ssh.
+- **Not checked by a test:** a git older than 2.39 (only the version check is tested), and ssh.
 
 ## Scope
 

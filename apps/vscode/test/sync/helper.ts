@@ -47,7 +47,9 @@ const devices = new Map<string, string>();
 afterEach(() => {
   for (const folder of devices.keys()) {
     for (const [path, text] of Object.entries(notes(folder))) {
-      expect(text, `${folder} ${path}`).not.toMatch(/^(<{7}|>{7}|={7})( |$)/m);
+      expect(text, `${folder} ${path}`).not.toMatch(
+        /^(<{7,}|>{7,}|={7,})( |\r?$)/m,
+      );
     }
   }
 });
