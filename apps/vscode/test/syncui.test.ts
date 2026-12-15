@@ -2,7 +2,7 @@
 // started before Set Up Sync, the timing on a fake clock, and each message shown once.
 // docs/16-sync-in-vscode.md, "Testing".
 
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -505,6 +505,31 @@ test("two versions kept: one message naming the note and the other computer", as
   sync.dispose();
 });
 
+// The second version is written before the upload, so a run that stops there has kept it too.
+test.each([
+  ["paused", { reason: "sign-in", message: "Authentication failed" }],
+  ["offline", {}],
+])(
+  "two versions kept by a run that ended %s: the message is shown once",
+  async (state, rest) => {
+    writeFileSync(join(notesFolder, "plan.txt"), "Plan\n\nfirst line\n");
+    const { sync, ui } = await setUpSync();
+    fake.state.next.push({
+      state,
+      twoVersions: [{ note: "plan.txt", copy: "plan (from Laptop).txt" }],
+      ...rest,
+    });
+    await sync.now();
+    await sync.now();
+    expect(
+      ui.shown.filter((shown) => shown.startsWith("Two versions")),
+    ).toEqual([
+      "Two versions of “Plan” were kept. The other one is from Laptop.",
+    ]);
+    sync.dispose();
+  },
+);
+
 describe("public or private", () => {
   test("a public repository stops setup; once it is private, Sync Now sets sync up without asking", async () => {
     fake.state.gh = { code: 0, out: "PUBLIC\n" };
@@ -887,19 +912,20 @@ describe("create", () => {
   });
 });
 
+// Inside the tests' own folder: Set Up Sync makes a notes folder that is not there yet.
 test.each([
-  ["C:\\Users\\me\\OneDrive - Home\\Notoak", true],
-  ["/Users/me/Library/CloudStorage/Dropbox/Notoak", true],
-  ["G:\\My Drive\\Notoak", true],
-  ["/Users/me/Notoak", false],
+  ["OneDrive - Home/Notoak", true],
+  ["Library/CloudStorage/Dropbox/Notoak", true],
+  ["My Drive/Notoak", true],
+  ["me/Notoak", false],
 ])(
   "a cloud-drive folder warns before anything is asked: %s",
-  async (path, warns) => {
+  async (inside, warns) => {
     const { ui, parts } = fakeUi("Cancel");
     await createSync(
       parts,
       store(),
-      () => path,
+      () => join(notesFolder, inside),
       () => "Desk",
     ).setUp();
     const warning =
@@ -911,10 +937,20 @@ test.each([
 
 describe("a tab on a note that a run removed", () => {
   const note = join(notesFolder, "20261214-101500-000.txt");
-  // An open document of the note, as the editor gives it.
+  // An open document of a note, as the editor gives it.
+  const document = (path: string, text: string, isDirty = false) => ({
+    uri: { fsPath: path },
+    isDirty,
+    getText: () => text,
+  });
   const open =
     (text: string, isDirty = false) =>
-    () => [{ isDirty, getText: () => text }];
+    () => [document(note, text, isDirty)];
+  // The tabs closed, out of tabs on these paths.
+  const closing = (closed: string[], ...tabs: string[]) => {
+    return async (isClosed: (path: string) => boolean) =>
+      void closed.push(...tabs.filter(isClosed));
+  };
 
   test("is closed once the run has ended and the file is still gone", async () => {
     writeFileSync(note, "Shopping\n");
@@ -922,9 +958,12 @@ describe("a tab on a note that a run removed", () => {
     const run = new Promise<void>((done) => (end = done));
     const closed: string[] = [];
     rmSync(note);
-    const done = closeIfGone(note, run, open("Shopping\n"), async (path) => {
-      closed.push(path);
-    });
+    const done = closeIfGone(
+      note,
+      run,
+      open("Shopping\n"),
+      closing(closed, note),
+    );
     await vi.advanceTimersByTimeAsync(0);
     expect(closed).toEqual([]);
     end();
@@ -934,7 +973,7 @@ describe("a tab on a note that a run removed", () => {
 
   test("is left when the run made the file again, when the tab holds unsaved typing, or when the note has no text", async () => {
     const closed: string[] = [];
-    const close = async (path: string) => void closed.push(path);
+    const close = closing(closed, note);
     let end = () => {};
     const run = new Promise<void>((done) => (end = done));
     const done = closeIfGone(note, run, open("Shopping\n"), close);
@@ -946,5 +985,33 @@ describe("a tab on a note that a run removed", () => {
     // Emptied and saved by hand: its empty file is removed a minute later.
     await closeIfGone(note, undefined, open(""), close);
     expect(closed).toEqual([]);
+  });
+
+  // The editor reports only the folder when a run removes a folder with the notes in it.
+  test("in a folder the run removed is closed by the same rule as a single file", async () => {
+    const work = join(notesFolder, "work");
+    const clean = join(work, "plan.txt");
+    const unopened = join(work, "deep", "calls.txt");
+    const typed = join(work, "typed.txt");
+    const empty = join(work, "empty.txt");
+    const beside = join(notesFolder, "workday", "gone.txt");
+    mkdirSync(join(work, "deep"), { recursive: true });
+    for (const path of [clean, unopened, typed, empty]) {
+      writeFileSync(path, "Note\n");
+    }
+    rmSync(work, { recursive: true });
+    const closed: string[] = [];
+    await closeIfGone(
+      work,
+      undefined,
+      () => [
+        document(clean, "Plan\n"),
+        document(typed, "Typed\nmore", true),
+        document(empty, ""),
+        document(beside, "Workday\n"),
+      ],
+      closing(closed, clean, unopened, typed, empty, beside, notesFolder),
+    );
+    expect(closed).toEqual([clean, unopened]);
   });
 });

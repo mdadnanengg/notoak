@@ -97,9 +97,10 @@ export async function run(
     if (stop.reason === "offline" || stop.reason === "stopped") {
       return { state: stop.reason, twoVersions, message: stop.message };
     }
+    // Second versions already written stay listed, as for an upload that ends offline.
     return {
       state: "paused",
-      twoVersions: [],
+      twoVersions,
       reason: stop.reason,
       message: stop.message,
     };

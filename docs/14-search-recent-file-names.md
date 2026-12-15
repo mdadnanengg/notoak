@@ -92,6 +92,7 @@ Choices made while building, where the text above leaves room:
 - The excerpt line is trimmed of spaces at both ends before it is cut.
 - A folder name and an excerpt are shown as plain text, as titles already were, so `$(` in them never draws an icon.
 - A clash when naming a file uses the same code as moving a note: a name counts as taken by the contract's comparison or when the file system has it.
+- Renames of note files, by naming, Move, Archive and Restore, run one at a time in a window, because the editor reports each closed tab on its own and two notes of one title closed together would both find the same name free (#46). A rename in Node replaces a file of that name without asking, so the file first gets its new name as a link, which the file system refuses when the name is taken, and then loses its old name; a taken name moves on to the next. Two windows, or the panel and a window, therefore cannot replace each other's file either. On a disk without links (such as FAT) a plain rename follows a last check, and there two windows renaming onto one name in the same instant could still replace a file.
 - A file too large to be a note is never renamed. Archived notes are not renamed; a note is named when its tab closes in a note folder.
 - A tab closed by Archive, Move or Rename Folder belongs to a file that has moved already, so nothing is renamed then.
 - Recent has no row menu; its rows open the note, as in Notes.

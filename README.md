@@ -59,7 +59,7 @@ NOTOAK
 - Formatting, tick-box checklists, images and attachments. A note is a title and plain text; there is no rich text editor.
 - Lists that continue when you press Enter.
 - Links between notes, labels, colours, pinning and reminders.
-- Deleting a note for good from inside Notoak. To remove one for good, delete its file.
+- Deleting a note for good from inside Notoak. To remove one, delete its file; with sync on, its text stays in the repository's history.
 - Restoring a note from the Claude Code panel. It also cannot make, rename or remove folders, or move notes.
 - Moving a folder into another folder, and moving several notes at once.
 - Two people working on one note at the same time.
@@ -110,7 +110,7 @@ The Command Palette has Notoak: New Note, New Folder, Search Notes, Refresh, Set
 
 1. In the Command Palette, run **Notoak: Set Up Sync**.
 2. Choose **Create a private GitHub repository** (needs `gh`, signed in) or **Connect a repository by its address** (the repository must be empty or hold only notes, apart from a README, LICENSE, `.gitignore` or `.gitattributes` file at its top). A notes folder that is already a Git repository with commits that Notoak did not make is refused before anything is asked. The address can be `https://host/path`, `ssh://user@host/path` or `user@host:path`. An `https://` address with a name or a token before an `@` is refused; type an `@` in its path as `%40`.
-3. That is all. Notoak then syncs 5 seconds after a note is saved, when the window gets focus, every 5 minutes and when VS Code starts. **Notoak: Sync Now** does it at once, and **Notoak: Turn Off Sync** stops it (a run under way finishes) and leaves your notes and the repository as they are. It stops sync in every VS Code window on the notes folder, each at its next sync. Sync turned on in one window starts in another open window the next time that window gets focus. After Turn Off Sync, Set Up Sync or Sync Now turns it on again with the same repository, without asking for its address: Notoak cannot yet change the repository of a notes folder.
+3. That is all. Notoak then syncs 5 seconds after a note is saved, when the window gets focus, every 5 minutes and when VS Code starts. **Notoak: Sync Now** does it at once, and **Notoak: Turn Off Sync** stops it (a run under way finishes) and leaves your notes and the repository as they are. It stops sync in every window of the same VS Code profile on the notes folder, each at its next sync. Sync turned on in one window starts in another open window the next time that window gets focus. After Turn Off Sync, Set Up Sync or Sync Now turns it on again with the same repository, without asking for its address: Notoak cannot yet change the repository of a notes folder.
 4. The status bar shows Notoak: synced, syncing…, offline or sync paused. Click it for the menu. When sync pauses, it says why. If a run would remove more than 20 notes, or more than half of them, it pauses and asks first. A note that comes back in the same folder under a new name with the same title, as a renamed note does, is not counted as removed.
 5. A tab left open on a note that sync renamed, moved or removed is closed after the run, unless it holds unsaved typing or no text.
 
@@ -127,14 +127,14 @@ Standup points
 - ask about the deploy
 ```
 
-The files are in the `Notoak` folder in your home folder, unless you choose another folder in the settings. A folder you make is a folder inside it. Any `.txt` file of at most 1 MB that you put in the folder yourself is a note too. A larger one is ignored: it is not listed, not saved by itself and not synced. Archiving moves a note to the same path inside the `archive` folder, and Restore puts it back. Notoak's own code never removes a note that has text: to remove one for good, delete its file. With sync on, a run also removes here a note that another computer removed; its text stays in the repository's history.
+The files are in the `Notoak` folder in your home folder, unless you choose another folder in the settings. A folder you make is a folder inside it. Any `.txt` file of at most 1 MB that you put in the folder yourself is a note too. A larger one is ignored: it is not listed, not saved by itself and not synced. Archiving moves a note to the same path inside the `archive` folder, and Restore puts it back. Notoak's own code never removes a note that has text: to remove one, delete its file. With sync on, its text stays in the repository's history, and a run also removes here a note that another computer removed.
 
 The exact rules are in the [storage contract](packages/note-format/README.md).
 
 ## Privacy
 
 - Your notes are files in a local folder. Notoak has no account and collects nothing.
-- Sync is off until you turn it on. While it is off, Notoak starts no `git` and no `gh` and makes no network request. If you turn it off while a run is under way, that run finishes first. Turning it off reaches every VS Code window on the notes folder: each one stops at its next sync, before it starts anything.
+- Sync is off until you turn it on. While it is off, Notoak starts no `git` and no `gh` and makes no network request, except while Set Up Sync runs: a setup you cancel can leave a `.git` folder in the notes folder. If you turn it off while a run is under way, that run finishes first. Turning it off reaches every window of the same VS Code profile on the notes folder: each one stops at its next sync, before it starts anything. Another profile, or another editor such as Cursor, keeps its own setting: turn it off there too.
 - While sync is on, your notes are uploaded to the repository you chose, by the `git` on your computer, with its own sign-in. Notoak stores no password and no token, and Notoak's own code makes no network request.
 - Notoak creates private repositories only. It asks whether the repository is private when you set sync up, again when the last check is an hour old and on every Sync Now, and it pauses sync if the repository is public. After that, only the answer that it is private ends the pause; a check that fails does not. The check works for GitHub addresses only, through `gh`. When Notoak cannot check, because the repository is on another host or `gh` gives no answer, it says so when you set sync up and asks before it uploads.
 - A note you delete by hand on one computer is removed on the others. Its text stays in the repository's history.

@@ -3,6 +3,7 @@
 
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   renameSync,
@@ -25,6 +26,7 @@ import {
   hostNotes,
   notes,
   put,
+  read,
   root,
   snapshot,
   sync,
@@ -406,6 +408,22 @@ describe("cases", () => {
     await synced(a);
     expect(hostNotes(hostPath)["n.txt"]).toBe("windows\r\nline endings\r\n");
   });
+});
+
+// The second version is written and the branch moved before the upload.
+test("a run whose upload is refused after a second version was written still lists it", async () => {
+  const { hostPath, a, b } = await pair();
+  put(a, "n.txt", changed(4, "laptop's line"));
+  put(b, "n.txt", changed(4, "desk's line"));
+  await synced(b);
+  put(hostPath, "hooks/pre-receive", "#!/bin/sh\nexit 1\n");
+  chmodSync(join(hostPath, "hooks/pre-receive"), 0o755);
+  const result = await sync(a);
+  expect(result).toMatchObject({
+    state: "paused",
+    twoVersions: [{ note: "n.txt", copy: "n (from desk).txt" }],
+  });
+  expect(read(a, "n (from desk).txt")).toBe(changed(4, "desk's line"));
 });
 
 describe("pauses leave the folder byte for byte as it was", () => {

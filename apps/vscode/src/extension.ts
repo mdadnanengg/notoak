@@ -142,13 +142,13 @@ export function activate(context: ExtensionContext): void {
         if (!isWatched(uri)) return;
         sync.soon();
         void refresh();
-        // A note that a sync run renamed, moved or removed, the same as letGo for one moved here.
-        const isThis = (path: string) => path === uri.fsPath;
-        // The open documents of the note, from a file: tab or a new note's tab.
-        const documents = () =>
-          workspace.textDocuments.filter((open) => isThis(open.uri.fsPath));
-        void closeIfGone(uri.fsPath, sync.running(), documents, () =>
-          window.tabGroups.close(tabsWhere(isThis)),
+        // A note, or a folder of notes, that a sync run renamed, moved or removed, the same as letGo
+        // for one moved here. Documents come from a file: tab or a new note's tab.
+        void closeIfGone(
+          uri.fsPath,
+          sync.running(),
+          () => workspace.textDocuments,
+          (isClosed) => window.tabGroups.close(tabsWhere(isClosed)),
         );
       }),
     );

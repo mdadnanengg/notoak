@@ -1,4 +1,5 @@
 import {
+  link,
   lstat,
   mkdir,
   readdir,
@@ -182,7 +183,8 @@ export async function removeFolder(
   await rmdir(join(folder, path));
 }
 
-// Removes zero-length files, whatever their names. One of the two places that remove anything.
+// Removes zero-length files, whatever their names. One of the two places that remove a file; a
+// renamed note's old name is also removed, once its new name holds the same file.
 export async function removeEmptyNotes(folder: string): Promise<void> {
   const roots = [folder, archiveOf(folder)];
   for (const root of roots) {
@@ -225,24 +227,52 @@ async function move(from: string, to: string): Promise<boolean> {
   return true;
 }
 
-// A rename replaces a file of the same name without asking, so a taken name moves on by the
-// contract's rule. A name counts as taken when the contract or the file system says so.
-async function renameFree(
+// One rename at a time in this window, so two started together never pick the same free name.
+let renames: Promise<unknown> = Promise.resolve();
+
+function renameFree(from: string, to: string, name: string): Promise<string> {
+  const renamed = renames.then(() => renameOnce(from, to, name));
+  renames = renamed.catch(() => undefined);
+  return renamed;
+}
+
+// A taken name moves on by the contract's rule. A name counts as taken when the contract or the
+// file system says so.
+async function renameOnce(
   from: string,
   to: string,
   name: string,
 ): Promise<string> {
   const taken = new Set((await readdir(to)).map(comparable));
-  let free = name;
-  for (
-    let n = 1;
-    taken.has(comparable(free)) || (await isThere(join(to, free)));
-    n += 1
-  ) {
-    free = nth(name, n);
+  for (let n = 0; ; n += 1) {
+    const free = n === 0 ? name : nth(name, n);
+    if (taken.has(comparable(free))) continue;
+    if (await moveUnlessTaken(from, join(to, free))) return join(to, free);
   }
-  await rename(from, join(to, free));
-  return join(to, free);
+}
+
+// A rename replaces a file of the same name without asking, also one another window has just made.
+// A link refuses a taken name, so the file gets its new name before it loses the old one. A disk
+// without links gets a rename after a last check. Gives false when the name is taken.
+async function moveUnlessTaken(from: string, path: string): Promise<boolean> {
+  try {
+    await link(from, path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+    if (await isThere(path)) return false;
+    await rename(from, path);
+    return true;
+  }
+  try {
+    await unlink(from);
+  } catch (error) {
+    // Gone already, so the new name is the file's only one and stays. Otherwise the new name is
+    // taken back; if that fails too, both names hold the same file and nothing is lost.
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return true;
+    await unlink(path).catch(() => undefined);
+    throw error;
+  }
+  return true;
 }
 
 // The name tried after `name` is taken `n` times: a date name moves on one millisecond, any other
