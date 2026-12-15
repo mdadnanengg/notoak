@@ -1,6 +1,6 @@
 {
   "name": "notoak",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Notes beside your work, as plain text files you own.",
   "author": { "name": "Mohammad Adnan" },
   "types": "./types/index.d.ts",

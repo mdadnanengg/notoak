@@ -169,5 +169,5 @@ Question 7, checked while building #29 with gh 2.101.0 on 2026-12-12: with no si
 
 ## Open questions
 
-- The name and wording of the thanks line, and that person's agreement (#30).
+- ~~The name and wording of the thanks line, and that person's agreement (#30).~~ Answered 2026-12-12: the owner said "Leave it out for now"; the README has no Thanks section.
 - Whether 0.2.0 is published as soon as the release check passes, or after some days of use.
