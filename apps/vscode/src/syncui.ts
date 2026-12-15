@@ -8,7 +8,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { parse, shownTitle } from "./format";
+import { isNote, parse, shownTitle } from "./format";
 import type { Options, Result } from "./sync/run";
 
 type Visibility = NonNullable<Options["visibility"]>;
@@ -98,6 +98,7 @@ export function createSync(
 ) {
   let at = folder();
   let on = false;
+  let ended = false;
   let timer: NodeJS.Timeout | undefined;
   let every: NodeJS.Timeout | undefined;
   let running: Promise<void> | undefined;
@@ -146,10 +147,15 @@ export function createSync(
     timer = setTimeout(() => void now(), AFTER_SAVE);
   }
 
-  // One run at a time; a request during a run makes one more run after it.
+  // One run at a time; a request during a run makes one more run after it. A window that is off
+  // takes up sync turned on in another window; while the kept state is off nothing is loaded.
   function now(): Promise<void> {
     clearTimeout(timer);
-    if (!on) return Promise.resolve();
+    if (!on && (ended || !saved().on)) return Promise.resolve();
+    if (!on) {
+      start();
+      return running ?? Promise.resolve();
+    }
     if (running) {
       again = true;
       return running;
@@ -170,6 +176,8 @@ export function createSync(
   async function once(): Promise<void> {
     const here = at;
     const state = saved();
+    // Turned off in another window: this one stops too, before anything is loaded or started.
+    if (!state.on) return stop();
     if (!state.address) return;
     const engine = await load();
     let visibility = state.visibility ?? "unknown";
@@ -367,9 +375,10 @@ export function createSync(
     return now();
   }
 
-  // Notoak: Turn Off Sync. A run under way finishes; nothing starts after it.
+  // Notoak: Turn Off Sync, also for sync turned on in another window. A run under way finishes;
+  // nothing starts after it, in this window or another.
   async function turnOff(): Promise<void> {
-    if (!on) return;
+    if (!on && !saved().on) return;
     await keep({ on: false });
     stop();
     await running;
@@ -401,6 +410,7 @@ export function createSync(
     /** The run under way, if any: nothing is saved or renamed meanwhile. */
     running: () => running,
     dispose: () => {
+      ended = true;
       on = false;
       clearTimeout(timer);
       clearInterval(every);
@@ -519,4 +529,24 @@ function gh(
       },
     );
   });
+}
+
+/**
+ * A file in the notes folder was removed, by a sync run for example. Once the run under way has
+ * ended, a file still gone has its tabs closed: typing in a clean tab left open would make the old
+ * file again. They stay open when the note holds unsaved typing, which still becomes a note, or no
+ * text, as a note emptied and saved by hand whose empty file was removed: there is nothing old in it.
+ */
+export async function closeIfGone(
+  path: string,
+  running: Promise<void> | undefined,
+  documents: () => readonly { isDirty: boolean; getText(): string }[],
+  close: (path: string) => PromiseLike<unknown>,
+): Promise<void> {
+  await running;
+  if (existsSync(path)) return;
+  const isKept = documents().some(
+    (open) => open.isDirty || !isNote(parse(open.getText())),
+  );
+  if (!isKept) await close(path);
 }
