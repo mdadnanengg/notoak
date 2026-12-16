@@ -38,6 +38,9 @@ const fake = vi.hoisted(() => {
     hold: undefined as Promise<void> | undefined,
     gh: { code: 0, out: "PRIVATE\n" },
     holdGh: undefined as Promise<void> | undefined,
+    holdInit: undefined as Promise<void> | undefined,
+    attached: [] as string[],
+    refuse: undefined as { reason: string; message: string } | undefined,
   };
   const run = (first: boolean) => async (_folder: string, options: object) => {
     state.calls.push({ first, ...options });
@@ -54,8 +57,14 @@ vi.mock("../src/sync/run", () => {
 vi.mock("../src/sync/setup", () => {
   fake.state.loaded.add("setup");
   return {
-    init: async () => void fake.state.started.push("git init"),
-    attach: async () => undefined,
+    init: async () => {
+      fake.state.started.push("git init");
+      await fake.state.holdInit;
+    },
+    attach: async (_folder: string, address: string) => {
+      fake.state.attached.push(address);
+      return fake.state.refuse;
+    },
   };
 });
 vi.mock("../src/sync/git", async (original) => {
@@ -178,6 +187,9 @@ beforeEach(() => {
   fake.state.hold = undefined;
   fake.state.gh = { code: 0, out: "PRIVATE\n" };
   fake.state.holdGh = undefined;
+  fake.state.holdInit = undefined;
+  fake.state.attached.length = 0;
+  fake.state.refuse = undefined;
 });
 
 afterEach(() => {
@@ -942,6 +954,64 @@ describe("create", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(ui.status.at(-1)).toBe("Notoak: synced");
     expect(fake.state.calls).toHaveLength(1);
+    sync.dispose();
+  });
+
+  test("two overlapping setups with different addresses: git gets the address Notoak keeps, and the replaced one does not attach", async () => {
+    const OTHER = "https://example.invalid/other.git";
+    const kept = store();
+    const { ui, parts } = fakeUi(
+      "Connect a repository by its address",
+      ADDRESS,
+      "Connect a repository by its address",
+      OTHER,
+      "Continue",
+    );
+    const sync = createSync(
+      parts,
+      kept,
+      () => notesFolder,
+      () => "Desk",
+    );
+    let release = () => {};
+    fake.state.holdInit = new Promise((done) => (release = done));
+    const first = sync.setUp();
+    await vi.waitFor(() => expect(fake.state.started).toContain("git init"));
+    fake.state.holdInit = undefined;
+    const second = sync.setUp();
+    await vi.waitFor(() => expect(ui.asked).toHaveLength(2));
+    await vi.advanceTimersByTimeAsync(0);
+    release();
+    await first;
+    await second;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ui.status.at(-1)).toBe("Notoak: synced");
+    expect(kept.get(`sync:${notesFolder}`)).toMatchObject({ address: OTHER });
+    expect(fake.state.attached).toEqual([OTHER]);
+    sync.dispose();
+  });
+
+  test("a setup refused by attach shows its message, and a later setup still works", async () => {
+    const { ui, parts } = fakeUi(
+      "Connect a repository by its address",
+      ADDRESS,
+      "Connect a repository by its address",
+      ADDRESS,
+      "Continue",
+    );
+    const sync = createSync(
+      parts,
+      store(),
+      () => notesFolder,
+      () => "Desk",
+    );
+    fake.state.refuse = { reason: "other", message: "git said no" };
+    await sync.setUp();
+    expect(ui.shown.at(-1)).toBe("git said no");
+    fake.state.refuse = undefined;
+    await sync.setUp();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ui.status.at(-1)).toBe("Notoak: synced");
     sync.dispose();
   });
 
