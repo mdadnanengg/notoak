@@ -2,7 +2,13 @@
 // started before Set Up Sync, the timing on a fake clock, and each message shown once.
 // docs/16-sync-in-vscode.md, "Testing".
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -488,6 +494,52 @@ describe("pauses", () => {
     expect(ui.shown).toHaveLength(before);
     sync.dispose();
   });
+
+  test("many notes removed: Apply is kept for the next run when another window's run made this one busy", async () => {
+    const { sync, ui } = await setUpSync();
+    ui.answers.push("Apply");
+    fake.state.next.push(
+      {
+        state: "paused",
+        twoVersions: [],
+        reason: "many-removed",
+        message: "The other side removes 25 of 30 notes.",
+      },
+      { state: "busy", twoVersions: [] },
+    );
+    await sync.now();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.state.calls.at(-1)?.apply).toBe(true);
+    await sync.now();
+    expect(fake.state.calls.at(-1)?.apply).toBe(true);
+    sync.dispose();
+  });
+});
+
+test("another window's run on the notes folder holds saves and renames until its lock is gone", async () => {
+  const { sync } = await setUpSync();
+  const lock = join(notesFolder, ".git", "notoak.lock");
+  mkdirSync(join(notesFolder, ".git"), { recursive: true });
+  writeFileSync(lock, "1");
+  try {
+    const running = sync.running();
+    expect(running).toBeDefined();
+    let ended = false;
+    void running!.then(() => (ended = true));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(ended).toBe(false);
+    rmSync(lock);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(ended).toBe(true);
+    // A lock left by a run that was stopped, older than two minutes, holds nothing.
+    writeFileSync(lock, "1");
+    const old = (Date.now() - 3 * 60_000) / 1000;
+    utimesSync(lock, old, old);
+    expect(sync.running()).toBeUndefined();
+  } finally {
+    rmSync(join(notesFolder, ".git"), { recursive: true, force: true });
+    sync.dispose();
+  }
 });
 
 test("two versions kept: one message naming the note and the other computer", async () => {
