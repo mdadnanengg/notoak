@@ -4,7 +4,7 @@
 // only while sync is on.
 
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
 
@@ -49,6 +49,9 @@ interface Saved {
 const AFTER_SAVE = 5_000;
 const EVERY = 5 * 60_000;
 const HOUR = 60 * 60_000;
+// The engine's lock file in `.git`, and the age at which the engine takes a lock over.
+const LOCK = "notoak.lock";
+const LOCK_AGE = 120_000;
 
 const CREATE = "Create a private GitHub repository";
 const CONNECT = "Connect a repository by its address";
@@ -111,6 +114,8 @@ export function createSync(
   // The pause whose message was shown; it is not shown again until sync gets past it.
   let shown: string | undefined;
   let status: string | undefined;
+  // Another window's run, waited for by every caller of `running` at once.
+  let other: Promise<void> | undefined;
 
   const saved = (of = at): Saved =>
     (store.get(`sync:${of}`) as Saved | undefined) ?? { on: false };
@@ -195,8 +200,11 @@ export function createSync(
       options,
     );
     if (!on || here !== at) return;
-    if (result.state === "busy") show(before);
-    else if (result.state === "offline") show(OFFLINE);
+    // Another window's run held the lock: the engine did nothing, so an Apply waits for the next run.
+    if (result.state === "busy") {
+      apply ||= options.apply;
+      show(before);
+    } else if (result.state === "offline") show(OFFLINE);
     else if (result.state === "paused") await paused(result, state, engine);
     else await synced(state, engine);
     // A second version is written before the upload, so a run that ends offline or paused may have
@@ -415,8 +423,12 @@ export function createSync(
     syncNow,
     turnOff,
     menu,
-    /** The run under way, if any: nothing is saved or renamed meanwhile. */
-    running: () => running,
+    /** The run under way in this window or another, if any: nothing is saved or renamed meanwhile. */
+    running: () =>
+      running ??
+      (other ??= otherRun(join(at, ".git", LOCK))?.finally(
+        () => (other = undefined),
+      )),
     dispose: () => {
       ended = true;
       on = false;
@@ -424,6 +436,28 @@ export function createSync(
       clearInterval(every);
     },
   };
+}
+
+// Another window's run on this notes folder, seen only by the engine's lock file: until the file is
+// gone. A lock older than the engine's takeover age is a run that was stopped, and holds nothing.
+// ponytail: a run of another window that lasts longer than that age stops holding saves.
+function otherRun(lock: string): Promise<void> | undefined {
+  if (!held(lock)) return undefined;
+  return new Promise((done) => {
+    const every = setInterval(() => {
+      if (held(lock)) return;
+      clearInterval(every);
+      done();
+    }, 250);
+  });
+}
+
+function held(lock: string): boolean {
+  try {
+    return Date.now() - statSync(lock).mtimeMs < LOCK_AGE;
+  } catch {
+    return false;
+  }
 }
 
 // The engine, loaded the first time sync is used.

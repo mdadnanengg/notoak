@@ -4,7 +4,9 @@
 
 import { existsSync } from "node:fs";
 import {
+  appendFile,
   lstat,
+  mkdir,
   readdir,
   readFile,
   rm,
@@ -63,6 +65,11 @@ const MANY_REMOVED = 20;
 const LOCK_AGE = 120_000;
 // Files a repository may hold beside notes and still be accepted at the first run.
 const ALLOWED = /^(\.gitignore|\.gitattributes|(readme|license)(\.[^/]*)?)$/i;
+// Attributes outrank every setting, and a `.gitattributes` in the repository is obeyed from the index.
+// This line in the repository's own attributes file, which outranks any `.gitattributes`, keeps every
+// note's bytes as they are and the join as git's own.
+const ATTRIBUTES =
+  "* -text -ident -filter !eol !working-tree-encoding !merge !conflict-marker-size";
 
 export async function run(
   folder: string,
@@ -124,6 +131,7 @@ async function sync(folder: string, options: Options, twoVersions: Copy[]) {
     (await git.call(["config", "notoak.branch"])).out.trim() || "main";
   await checkState(folder, git, branch);
   await setIdentity(git, device);
+  await keepBytes(folder);
   const stopped = (step: Options["stopAfter"]) => {
     if (options.stopAfter === step)
       throw new Stop("stopped", `Stopped after ${step}.`);
@@ -328,8 +336,15 @@ async function bringTogether(
     const count = Number(fields[i]);
     if (!Number.isInteger(count) || count < 0) break;
     const paths = fields.slice(i + 1, i + 1 + count);
-    if (fields[i + 1 + count] === "CONFLICT (rename involved in collision)")
+    const kind = fields[i + 1 + count];
+    if (kind === "CONFLICT (rename involved in collision)")
       collisions.push(paths);
+    // Git would move the file to `<name>~<commit>`, which is not a note.
+    if (kind === "CONFLICT (file/directory)")
+      throw new Stop(
+        "other",
+        `${paths.at(-1)} is a file on one computer and a folder on the other. Rename one of them, then run Notoak: Sync Now.`,
+      );
     i += count + 3;
   }
 
@@ -411,7 +426,9 @@ async function bringTogether(
         inUse.add(folderPath + name);
       const copy = secondName(
         path,
-        fromHere.has(path) ? device : await deviceOf(git, ours, incoming, path),
+        fromHere.has(path)
+          ? device
+          : await deviceOf(git, ours, incoming, path, theirs.oid),
         inUse,
       );
       inUse.add(copy);
@@ -478,24 +495,30 @@ async function namesOnDisk(path: string): Promise<string[]> {
   }
 }
 
-// The device that last changed `path` on the other side, from its commit message, else its author.
+// The device that made the other side's text `oid`, else the one that last changed `path` there, from
+// its commit message, else its author. The text is looked for first: the other side may have had it
+// under another name, when this side moved the note.
 async function deviceOf(
   git: Git,
   ours: string,
   incoming: string,
   path: string,
+  oid: string,
 ) {
-  const { out } = await git.call([
-    "--literal-pathspecs",
-    "log",
-    "-1",
-    "--format=%s%x00%an",
-    `${ours}..${incoming}`,
-    "--",
-    path,
-  ]);
-  const [subject = "", author = ""] = out.trim().split("\0");
-  return /^Sync from (.+)$/.exec(subject)?.[1] ?? author;
+  for (const limit of [[`--find-object=${oid}`], ["--", path]]) {
+    const { out } = await git.call([
+      "--literal-pathspecs",
+      "log",
+      "-1",
+      "--format=%s%x00%an",
+      `${ours}..${incoming}`,
+      ...limit,
+    ]);
+    if (!out.trim()) continue;
+    const [subject = "", author = ""] = out.trim().split("\0");
+    return /^Sync from (.+)$/.exec(subject)?.[1] ?? author;
+  }
+  return "";
 }
 
 // The storage contract's name for a second version: `<name> (from <device>).txt`, with ` 2`, ` 3`
@@ -583,39 +606,74 @@ async function write(
   }
   if (paths.length === 0) return true;
   const changed = await changedFiles(git);
+  const after = await notesIn(git, target);
+  // Notes that go away here; any of them changed since the commit stops the write below.
+  const leaving = paths.filter((path) => before.has(path) && !after.has(path));
+  // Old names that are the same file on this disk as a new name: a rename that changes only case,
+  // made where case counts. Git would remove the file it has just written, so they leave the index only.
+  const indexOnly: string[] = [];
   for (const path of paths) {
-    const inTheWay =
-      changed.has(path) ||
-      (!before.has(path) && existsSync(join(folder, path)));
-    if (!inTheWay) continue;
-    // A note the next attempt will commit: begin again. Anything else would block every attempt:
-    // a note over 1 MB, a file git ignores, or a name that differs only in case on this disk.
-    if (
-      changed.has(path) &&
-      isNoteFile(path, await sizeOf(join(folder, path)))
-    ) {
-      return false;
+    const inTheWay = () =>
+      new Stop(
+        "other",
+        `${path} cannot be written: a file of that name, in some case, is in the notes folder and is not a note sync can commit.`,
+      );
+    if (changed.has(path)) {
+      // A note the next attempt will commit: begin again. Anything else would block every attempt:
+      // a note over 1 MB, or a file git ignores.
+      if (isNoteFile(path, await sizeOf(join(folder, path)))) return false;
+      throw inTheWay();
     }
-    throw new Stop(
-      "other",
-      `${path} cannot be written: a file of that name, in some case, is in the notes folder and is not a note sync can commit.`,
-    );
+    if (before.has(path)) continue;
+    // Git removes a file that is in the way of a folder the note needs.
+    const folders = path.split("/").slice(0, -1);
+    for (let n = 1; n <= folders.length; n += 1) {
+      const lead = folders.slice(0, n).join("/");
+      const found = await lstat(join(folder, lead)).catch(() => undefined);
+      if (!found) break;
+      if (found.isDirectory() || leaving.includes(lead)) continue;
+      throw new Stop(
+        "other",
+        `${path} cannot be written: ${lead} is a file here and a folder on the other computer. Rename one of them, then run Notoak: Sync Now.`,
+      );
+    }
+    if (!existsSync(join(folder, path))) continue;
+    const old = await sameFile(folder, path, leaving);
+    if (!old) throw inTheWay();
+    indexOnly.push(old);
   }
+  const restore = (list: string[], worktree: boolean) =>
+    git.must(
+      [
+        "--literal-pathspecs",
+        "restore",
+        `--source=${target}`,
+        "--staged",
+        ...(worktree ? ["--worktree"] : []),
+        "--pathspec-from-file=-",
+        "--pathspec-file-nul",
+      ],
+      list.join("\0"),
+    );
+  if (indexOnly.length > 0) await restore(indexOnly, false);
   // ponytail: a note saved in the instant between this check and git's write is overwritten; the
   // extension (#29) saves nothing while a run is writing.
-  await git.must(
-    [
-      "--literal-pathspecs",
-      "restore",
-      `--source=${target}`,
-      "--staged",
-      "--worktree",
-      "--pathspec-from-file=-",
-      "--pathspec-file-nul",
-    ],
-    paths.join("\0"),
+  await restore(
+    paths.filter((path) => !indexOnly.includes(path)),
+    true,
   );
   return true;
+}
+
+// The one of `paths` that is, on this disk, the same file as `path` under a name that differs in case.
+async function sameFile(folder: string, path: string, paths: string[]) {
+  const file = await lstat(join(folder, path));
+  for (const other of paths) {
+    if (comparable(other) !== comparable(path)) continue;
+    const found = await lstat(join(folder, other)).catch(() => undefined);
+    if (found && found.ino === file.ino && found.dev === file.dev) return other;
+  }
+  return undefined;
 }
 
 // A note's folder and shown title, or undefined for a note with no title.
@@ -700,6 +758,16 @@ async function checkState(folder: string, git: Git, branch: string) {
   if ((await git.call(["config", "remote.origin.url"])).code !== 0) {
     throw new Stop("not-notoak", "No repository address is set.");
   }
+}
+
+// Appends the attributes line to the repository's own attributes file when it is not its last line.
+async function keepBytes(folder: string) {
+  const path = join(folder, ".git", "info", "attributes");
+  const now = await readFile(path, "utf8").catch(() => "");
+  if (now.trimEnd().split("\n").at(-1)?.trim() === ATTRIBUTES) return;
+  await mkdir(join(folder, ".git", "info"), { recursive: true });
+  const gap = now && !now.endsWith("\n") ? "\n" : "";
+  await appendFile(path, `${gap}${ATTRIBUTES}\n`);
 }
 
 // Without a name and e-mail git cannot commit. They are set for this repository only.

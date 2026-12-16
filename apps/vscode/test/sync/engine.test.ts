@@ -410,6 +410,148 @@ describe("cases", () => {
   });
 });
 
+// A commit made on the host by another program, as Notoak on another system would make it.
+function byHand(
+  hostPath: string,
+  change: (clone: string) => void,
+  message: string,
+) {
+  const clone = join(root, `clone-${Date.now()}`);
+  git(root, "clone", "-q", hostPath, clone);
+  change(clone);
+  git(
+    clone,
+    "-c",
+    "user.name=t",
+    "-c",
+    "user.email=t@t",
+    "commit",
+    "-q",
+    "-m",
+    message,
+  );
+  git(clone, "push", "-q", "origin", "main");
+}
+
+describe("rare cases", () => {
+  test.each([
+    ["the note here, the folder there", "note", "folder"],
+    ["the folder here, the note there", "folder", "note"],
+  ])(
+    "a note on one computer and a folder of the same name on the other: paused, nothing moved or uploaded (%s)",
+    async (_, here, there) => {
+      const { hostPath, a, b } = await pair();
+      const make = { note: "t.txt", folder: "t.txt/inner.txt" };
+      put(a, make[here as "note"], "laptop's\n");
+      put(b, make[there as "note"], "desk's\n");
+      await synced(b);
+      const before = snapshot(a);
+      const result = await sync(a);
+      expect(result).toMatchObject({ state: "paused", reason: "other" });
+      expect(result.message).toContain("t.txt");
+      expect(snapshot(a)).toEqual(before);
+      expect(Object.keys(hostNotes(hostPath)).sort()).toEqual(
+        ["n.txt", make[there as "note"]].sort(),
+      );
+    },
+  );
+
+  test("a note moved here and its same line changed there under the old name: the second version is named after the other computer", async () => {
+    const { a, b } = await pair();
+    mkdirSync(join(a, "work"));
+    renameSync(join(a, "n.txt"), join(a, "work/n.txt"));
+    put(a, "work/n.txt", changed(4, "laptop's line"));
+    put(b, "n.txt", changed(4, "desk's line"));
+    await synced(b);
+    const result = await synced(a);
+    expect(result.twoVersions).toEqual([
+      { note: "work/n.txt", copy: "work/n (from desk).txt" },
+    ]);
+  });
+
+  test("a rename that changes only capital letters, made where case counts: applied here", async () => {
+    const { hostPath, a } = await pair();
+    byHand(
+      hostPath,
+      (clone) => {
+        const blob = git(clone, "rev-parse", ":n.txt");
+        git(clone, "rm", "-q", "--cached", "n.txt");
+        git(
+          clone,
+          "update-index",
+          "--add",
+          "--cacheinfo",
+          `100644,${blob},N.txt`,
+        );
+      },
+      "Sync from linux",
+    );
+    await synced(a);
+    expect(snapshot(a)).toEqual({
+      "N.txt": Buffer.from(text(TEN)).toString("base64"),
+    });
+    expect(git(a, "ls-files")).toBe("N.txt");
+    // The next run finds nothing to change.
+    const head = git(a, "rev-parse", "HEAD");
+    await synced(a);
+    expect(git(a, "rev-parse", "HEAD")).toBe(head);
+  });
+
+  test("a folder there whose name is a file here that is not a note: paused, the file kept", async () => {
+    const { a, b } = await pair();
+    put(a, "work", "not a note\n");
+    put(b, "work/new.txt", "new\n");
+    await synced(b);
+    const before = snapshot(a);
+    const result = await sync(a);
+    expect(result).toMatchObject({ state: "paused", reason: "other" });
+    expect(result.message).toContain("work");
+    expect(snapshot(a)).toEqual(before);
+  });
+
+  test("a note removed there and a folder of its name made: applied here", async () => {
+    const { a, b } = await pair({ "x.txt": "old\n", "n.txt": text(TEN) });
+    rmSync(join(b, "x.txt"));
+    put(b, "x.txt/inner.txt", "inside\n");
+    await synced(b);
+    await synced(a);
+    expect(notes(a)).toEqual({
+      "n.txt": text(TEN),
+      "x.txt/inner.txt": "inside\n",
+    });
+  });
+
+  test("a .gitattributes in the repository changes no note's bytes", async () => {
+    const hostPath = host();
+    const seed = await computer(hostPath, "seed", { "n.txt": "one\ntwo\n" });
+    byHand(
+      hostPath,
+      (clone) => {
+        writeFileSync(join(clone, ".gitattributes"), "* text eol=crlf ident\n");
+        git(clone, "add", ".gitattributes");
+      },
+      "attributes",
+    );
+    await synced(seed);
+    const a = await computer(hostPath, "laptop");
+    const b = await computer(hostPath, "desk");
+    put(b, "n.txt", "one\ntwo $Id$\n");
+    put(b, "m.txt", "crlf\r\nhere\r\n");
+    await synced(b);
+    await synced(a);
+    const onHost = hostNotes(hostPath);
+    expect(onHost["n.txt"]).toBe("one\ntwo $Id$\n");
+    expect(onHost["m.txt"]).toBe("crlf\r\nhere\r\n");
+    for (const path of [a, b, seed]) {
+      await synced(path);
+      expect(notes(path)).toEqual({
+        "n.txt": onHost["n.txt"],
+        "m.txt": onHost["m.txt"],
+      });
+    }
+  });
+});
+
 // The second version is written and the branch moved before the upload.
 test("a run whose upload is refused after a second version was written still lists it", async () => {
   const { hostPath, a, b } = await pair();
