@@ -114,6 +114,8 @@ export function createSync(
   // The pause whose message was shown; it is not shown again until sync gets past it.
   let shown: string | undefined;
   let status: string | undefined;
+  // The setup changing the folder's git settings; the next one waits for it.
+  let attaching: Promise<unknown> = Promise.resolve();
   // Another window's run, waited for by every caller of `running` at once.
   let other: Promise<void> | undefined;
 
@@ -319,8 +321,17 @@ export function createSync(
     if (!address || on || here !== at) return;
     const mine = (setups += 1);
     const isNew = !existsSync(join(here, ".git"));
-    const refused =
-      (await engine.init(here)) ?? (await engine.attach(here, address));
+    // One setup at a time runs init and attach, so the address git has is the one kept. A setup that
+    // a newer one replaced meanwhile stops before attach.
+    const step = attaching.then(async () => {
+      if (mine !== setups) return "replaced";
+      const refused = await engine.init(here);
+      if (refused || mine !== setups) return refused ?? "replaced";
+      return engine.attach(here, address);
+    });
+    attaching = step.catch(() => {});
+    const refused = await step;
+    if (refused === "replaced") return;
     if (refused) {
       void ui.message("error", refusedText(refused));
       return;
