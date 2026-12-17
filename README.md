@@ -2,7 +2,7 @@
 
 Notes beside your work, as plain text files you own, in a Claude Code panel and a VS Code side bar. Install it for [Claude Code](#claude-code), from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=mdadnanengg.notoak) or from [Open VSX](https://open-vsx.org/extension/mdadnanengg/notoak).
 
-Folders, the Recent list, ranked search, file names from titles and sync are new in 0.2.0: the two stores have them once 0.2.0 is published there, and carry 0.1.0 until then.
+Folders, the Recent list, ranked search, file names from titles and sync are new in 0.2.0, which both stores carry.
 
 In VS Code, a side bar with three lists. A note opens as its text file in an editor tab:
 
