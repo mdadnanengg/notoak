@@ -170,6 +170,8 @@ npm run check
 
 `npm run check` runs the formatting, lint, type and test checks of both interfaces. The Claude Code panel has its own checks: `claude plugin validate . --strict` and `claude plugin test apps/claude-code`. The sync tests run against the installed Git.
 
+`npm run test:editor` runs the extension inside a test copy of VS Code: it opens, types into, closes, moves and syncs notes in a temporary notes folder and checks the files. The first run downloads VS Code (about 350 MB) into `apps/vscode/.vscode-test`. The test copy uses its own temporary profile, never your VS Code settings or your notes. On Linux without a display, run it under `xvfb-run -a`.
+
 To build the VS Code extension and install it from the file:
 
 ```

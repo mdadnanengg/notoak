@@ -10,6 +10,9 @@ desktop.ini
 
 node_modules/
 
+# the test copy of VS Code and the built editor checks (npm run test:editor)
+.vscode-test/
+
 # build output
 dist/
 
